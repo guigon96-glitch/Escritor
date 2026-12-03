@@ -103,7 +103,8 @@ ${parts[i]}
 
 ---
 Dê uma nota honesta para cada critério, com um motivo curto que cite um exemplo do texto. Seja exigente: não dê 9 ou 10 sem motivo.
-Em "problemas", liste até 6 problemas concretos, mais graves primeiro, principalmente inconsistências. "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas; nunca é "o personagem deveria agir de outro jeito", falta de compaixão, de punição ou de moral. "trecho" é a frase exata copiada do texto; "sugestao" é como corrigir.
+Em "problemas", liste até 6 problemas concretos, mais graves primeiro, principalmente inconsistências. "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas; nunca é "o personagem deveria agir de outro jeito", falta de compaixão, de punição ou de moral.
+Não aponte como problema escolhas do mundo e do enredo: nível de violência, crueldade, costumes, regras da sociedade, decisões dos personagens. Se algo só parece improvável no mundo real, mas o mundo da história pode explicar, não é problema. "trecho" é a frase exata copiada do texto; "sugestao" é como corrigir.
 Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depois (ferimentos, objetos, quem está onde, horário, luz do céu).`
       let out = ''
       await streamChat([
@@ -148,10 +149,11 @@ Justificativa do autor: ${p.justificativa!.trim()}`).join('\n')}
 ${crits.length ? `\nNotas atuais: ${crits.map(k => `${k} (${CRITERIA[k][0]}) = ${notas[k].nota}`).join('; ')}` : ''}
 
 ---
-Seja franco. Para cada P, julgue a justificativa pelo texto, pelas fichas implícitas e pelo gênero, não pela insistência do autor.
-- Se ela se sustenta (o texto ou o gênero explica, ou você entendeu errado), "aceita" = true e diga por quê.
-- Se não se sustenta, "aceita" = false e diga direto, por exemplo "Sua justificativa não faz sentido porque…", citando o texto.
-${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listado em "Notas atuais", considerando só os vereditos: suba se o problema caiu, mantenha ou baixe se não caiu.' : 'Em "notas", devolva um objeto vazio.'}`
+O autor conhece o mundo, a cultura e o enredo do livro melhor que você; a explicação não precisa estar neste capítulo, o leitor pode entendê-la ao longo do livro.
+Para cada P:
+- "aceita" = true quando a justificativa explica uma intenção ou uma regra do mundo (tom, cultura, crueldade, costumes, decisão de personagem) e não contradiz um fato escrito no texto. Explique em uma frase por que aceitou.
+- "aceita" = false só quando a justificativa contradiz o texto, não responde ao problema apontado, ou o problema é erro objetivo (fato contraditório, gramática, frase confusa). Diga direto por quê, citando o texto.
+${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listado em "Notas atuais": suba quando o problema dele foi aceito.' : 'Em "notas", devolva um objeto vazio.'}`
       const str = (n: number) => ({ type: 'string', maxLength: n })
       const schema = {
         type: 'object', additionalProperties: false, required: ['vereditos', 'notas'],
@@ -162,17 +164,22 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
       }
       let out = ''
       await streamChat([
-        { role: 'system', content: 'Você é um editor literário franco de ficção adulta e sombria. Não bajula: aceita a defesa do autor só quando ela tem fundamento e diz claramente quando não tem. Responde só em JSON.' },
+        { role: 'system', content: 'Você é um editor literário de ficção adulta e sombria. Respeita a intenção do autor e as regras do mundo dele; recusa a defesa só quando ela contradiz o texto ou não responde ao problema. Responde só em JSON.' },
         { role: 'user', content: prompt }
       ], t => { out += t }, { signal, temperature: 0.3, maxTokens: 2000, schema })
       const r = extractJSON<{ vereditos?: { p: string; aceita: boolean; resposta: string }[]; notas?: Record<string, { nota?: number; motivo?: string }> }>(out)
+      const aceitos = new Map<Crit, number>()
       for (const v of r.vereditos || []) {
         const it = group[+String(v.p).slice(1) - 1]
-        if (it && typeof v.aceita === 'boolean') problemas[it.i] = { ...problemas[it.i], veredito: { aceita: v.aceita, resposta: v.resposta?.trim() || '', at: Date.now() } }
+        if (!it || typeof v.aceita !== 'boolean') continue
+        problemas[it.i] = { ...problemas[it.i], veredito: { aceita: v.aceita, resposta: v.resposta?.trim() || '', at: Date.now() } }
+        const k = CRIT_OF[it.p.tipo]
+        if (v.aceita && k) aceitos.set(k, (aceitos.get(k) || 0) + 1)
       }
-      for (const k of crits) {
-        const v = r.notas?.[k]
-        if (typeof v?.nota === 'number') notas[k] = { nota: Math.max(0, Math.min(10, v.nota)), motivos: [...notas[k].motivos, `Reavaliação após justificativa: ${v.motivo?.trim() || ''}`] }
+      // a nota só muda com justificativa aceita, e sobe pelo menos 1 por problema retirado; recusa não derruba a nota
+      for (const [k, n] of aceitos) {
+        const v = r.notas?.[k], modelo = typeof v?.nota === 'number' ? v.nota : 0
+        notas[k] = { nota: Math.min(10, Math.max(notas[k].nota + n, modelo)), motivos: [...notas[k].motivos, `Reavaliação após justificativa aceita: ${v?.motivo?.trim() || `${n} problema(s) retirado(s)`}`] }
       }
     }
     await db.kv.put({ key: kvKey(ch.id), value: { ...a, problemas, notas } })
