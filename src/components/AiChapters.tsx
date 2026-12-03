@@ -32,6 +32,7 @@ interface Problem {
   tipo: string; trecho: string; problema: string; sugestao: string
   justificativa?: string // defesa do autor
   veredito?: { aceita: boolean; resposta: string; at: number } // resposta da IA à defesa
+  parte?: number // parte do capítulo onde foi achado (para a reanálise conferir só ali)
 }
 // critério que cada tipo de problema derruba (para refazer a nota depois da justificativa)
 const CRIT_OF: Record<string, Crit> = { 'inconsistência': 'coerencia', 'ponto de vista': 'pov', 'tempo verbal': 'pov', 'diálogo': 'dialogo', 'mostrar x contar': 'mostrar', 'ritmo': 'ritmo', 'clichê ou vício de IA': 'originalidade', 'redundância': 'economia', 'clareza': 'clareza' }
@@ -85,16 +86,19 @@ export default function AiChapters() {
     const prev = byCh.get(ch.id)
     const prevNota = (k: Crit, i: number) => { const n = prev!.notas[k], ps = (n.partes || []).filter(x => typeof x === 'number' && !isNaN(x)); return typeof n.partes?.[i] !== 'number' || isNaN(n.partes[i]) ? undefined : Math.min(10, n.partes[i] + n.nota - avg(ps)) } // inclui o que subiu por justificativa
     const problemas: Problem[] = [], log: string[] = []
+    // problemas anteriores (sem os conflitos de ficha, que syncEntities refaz); antigos sem "parte" vão pela parte onde está o trecho
+    const prevProbs = (prev?.problemas || []).filter(p => p.parte !== undefined || p.trecho?.trim()).map(p => ({ ...p, parte: p.parte ?? Math.max(0, parts.findIndex(x => x.includes(p.trecho))) }))
     let fatos: string[] = []
     // maxLength limita cada texto: sem isso a resposta passa de maxTokens, é cortada e vira JSON inválido
     const str = (n: number) => ({ type: 'string', maxLength: n })
     const notaNova = { type: 'object', additionalProperties: false, required: ['nota', 'motivo', 'falta'], properties: { nota: { type: 'integer', minimum: 0, maximum: 10 }, motivo: str(160), falta: { type: 'array', maxItems: MAX_ITENS, items: str(140) } } }
     const notaRev = { type: 'object', additionalProperties: false, required: ['motivo', 'resolvidos', 'novos'], properties: { motivo: str(160), resolvidos: { type: 'array', items: { type: 'integer', minimum: 1 } }, novos: { type: 'array', maxItems: 2, items: str(160) } } }
     const schemaOf = (rev: boolean) => ({
-      type: 'object', additionalProperties: false, required: ['notas', 'problemas', 'fatos'],
+      type: 'object', additionalProperties: false, required: rev ? ['notas', 'problemasResolvidos', 'problemas', 'fatos'] : ['notas', 'problemas', 'fatos'],
       properties: {
         notas: { type: 'object', additionalProperties: false, required: KEYS, properties: Object.fromEntries(KEYS.map(k => [k, rev ? notaRev : notaNova])) },
-        problemas: { type: 'array', maxItems: 6, items: { type: 'object', additionalProperties: false, required: ['tipo', 'trecho', 'problema', 'sugestao'], properties: { tipo: { type: 'string', enum: TIPOS }, trecho: str(160), problema: str(220), sugestao: str(220) } } },
+        ...(rev ? { problemasResolvidos: { type: 'array', items: { type: 'integer', minimum: 1 } } } : {}),
+        problemas: { type: 'array', maxItems: rev ? 2 : 6, items: { type: 'object', additionalProperties: false, required: ['tipo', 'trecho', 'problema', 'sugestao'], properties: { tipo: { type: 'string', enum: TIPOS }, trecho: str(160), problema: str(220), sugestao: str(220) } } },
         fatos: { type: 'array', maxItems: 8, items: str(110) }
       }
     })
@@ -102,6 +106,8 @@ export default function AiChapters() {
       setBusy(`Capítulo ${n} de ${of} ("${ch.title}"), parte ${i + 1} de ${parts.length}…`)
       const rev = !!prev && KEYS.every(k => prev.notas[k].itens?.[i] && prevNota(k, i) !== undefined)
       const pend = Object.fromEntries(KEYS.map(k => [k, rev ? prev!.notas[k].itens![i].filter(it => !it.feito) : []])) as Record<Crit, Item[]>
+      const aceitos = rev ? prevProbs.filter(p => p.parte === i && p.veredito?.aceita) : []
+      const abertos = rev ? prevProbs.filter(p => p.parte === i && !p.veredito?.aceita) : []
       const prompt = `Capítulo "${ch.title}", parte ${i + 1} de ${parts.length}.
 ${genre ? `\nGênero e convenções do livro (isto é intencional, NÃO é problema):\n${genre}\n` : ''}${rules ? `\nRegras de estilo do autor (avalie a prosa contra elas):\n${rules}\n` : ''}
 ${fichas ? `\nFichas dos personagens que aparecem (aponte contradição com elas):\n${fichas}\n` : ''}
@@ -117,7 +123,10 @@ ${rev ? `Esta parte já foi analisada. Pontos que faltavam em cada critério:
 ${KEYS.map(k => `- ${k}: ${pend[k].length ? pend[k].map((it, j) => `${j + 1}) ${it.t}`).join(' ') : 'nenhum'}`).join('\n')}
 Para cada critério, dê um motivo curto que cite o texto. Em "resolvidos", ponha os números dos pontos que o texto atual resolve de fato. Em "novos", ponha só problema claro que não está na lista (no máximo 2; o normal é nenhum): não reabra ponto resolvido, não repita um ponto da lista com outras palavras e não procure defeito só para ter o que apontar.` : `Dê uma nota honesta para cada critério, com um motivo curto que cite um exemplo do texto. Seja justo: aponte o que está fraco, mas dê nota alta quando o texto merece; não procure defeito só para ter o que apontar.
 Em "falta", liste o que impede a nota de ser 10: cada item é uma mudança concreta nesta parte, dizendo onde. Liste só o que existe de fato, sem inventar item nem juntar dois num só. Se não há nada a melhorar no critério, deixe vazio e dê 10; nota abaixo de 10 exige pelo menos um item. A nota sobe uma fração igual por item resolvido.`}
-Em "problemas", liste só problemas concretos que existem (até 6, mais graves primeiro; lista vazia é normal quando o texto está bom), principalmente inconsistências. "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas; nunca é "o personagem deveria agir de outro jeito", falta de compaixão, de punição ou de moral.
+${rev ? `Problemas já apontados nesta parte:
+${abertos.length ? abertos.map((p, j) => `${j + 1}) [${p.tipo}] "${p.trecho}": ${p.problema}${p.justificativa?.trim() ? ` (o autor justificou: ${p.justificativa.trim()})` : ''}`).join('\n') : 'nenhum'}
+Em "problemasResolvidos", ponha os números dos problemas acima que o texto atual resolve de fato (o trecho mudou e o problema sumiu).${aceitos.length ? `\nO autor já justificou e foram aceitos, NÃO aponte de novo: ${aceitos.map(p => `"${p.problema}"`).join('; ')}` : ''}
+Em "problemas", ponha só problema concreto novo que não está em nenhuma lista acima (no máximo 2; o normal é nenhum), principalmente inconsistências.` : `Em "problemas", liste só problemas concretos que existem (até 6, mais graves primeiro; lista vazia é normal quando o texto está bom), principalmente inconsistências.`} "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas; nunca é "o personagem deveria agir de outro jeito", falta de compaixão, de punição ou de moral.
 Não aponte como problema escolhas do mundo e do enredo: nível de violência, crueldade, costumes, regras da sociedade, decisões dos personagens. Se algo só parece improvável no mundo real, mas o mundo da história pode explicar, não é problema. "trecho" é a frase exata copiada do texto; "sugestao" é como corrigir.
 Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depois (ferimentos, objetos, quem está onde, horário, luz do céu).`
       let out = ''
@@ -125,7 +134,7 @@ Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depoi
         { role: 'system', content: 'Você é um editor literário justo de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. Responde só em JSON.' },
         { role: 'user', content: prompt }
       ], t => { out += t }, { signal, temperature: 0.3, maxTokens: rev ? 2500 : 4000, schema: schemaOf(rev) })
-      const r = extractJSON<{ notas?: Record<string, { nota?: number; motivo?: string; falta?: string[]; resolvidos?: number[]; novos?: string[] }>; problemas?: Problem[]; fatos?: string[] }>(out)
+      const r = extractJSON<{ notas?: Record<string, { nota?: number; motivo?: string; falta?: string[]; resolvidos?: number[]; novos?: string[] }>; problemas?: Problem[]; problemasResolvidos?: number[]; fatos?: string[] }>(out)
       const pre = (t: string) => parts.length > 1 ? `Parte ${i + 1}: ${t}` : t
       for (const k of KEYS) {
         const v = r.notas?.[k]
@@ -143,7 +152,8 @@ Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depoi
           notas[k].itens.push(falta.map(t => ({ t, custo: Math.round((10 - nv) / falta.length * 100) / 100 })))
         }
       }
-      problemas.push(...(r.problemas || []).filter(p => p.problema?.trim()))
+      const resolvidosP = new Set(r.problemasResolvidos || [])
+      problemas.push(...aceitos, ...abertos.filter((_, j) => !resolvidosP.has(j + 1)), ...(r.problemas || []).filter(p => p.problema?.trim()).slice(0, rev ? 2 : 6).map(p => ({ ...p, parte: i })))
       fatos = [...fatos, ...(r.fatos || [])].join('\n').slice(-FACTS_CHARS).split('\n').filter(Boolean)
       setBusy(`Capítulo ${n} de ${of} ("${ch.title}"), parte ${i + 1} de ${parts.length}: atualizando fichas…`)
       const s = await syncEntities(project.id, parts[i], `o capítulo "${ch.title}"`, sceneIds, signal)
