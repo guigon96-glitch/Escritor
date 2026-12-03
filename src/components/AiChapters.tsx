@@ -37,6 +37,8 @@ interface Problem {
 const CRIT_OF: Record<string, Crit> = { 'inconsistência': 'coerencia', 'ponto de vista': 'pov', 'tempo verbal': 'pov', 'diálogo': 'dialogo', 'mostrar x contar': 'mostrar', 'ritmo': 'ritmo', 'clichê ou vício de IA': 'originalidade', 'redundância': 'economia', 'clareza': 'clareza' }
 // ponto que falta para a nota subir; custo = quanto a nota sobe ao resolver (os pendentes somam 10 − nota)
 interface Item { t: string; custo: number; feito?: boolean }
+// shortcut: teto de itens por critério só para a resposta caber em maxTokens; suba junto com maxTokens se o modelo tiver mais contexto
+const MAX_ITENS = 10
 const NOVO_CUSTO = 0.5 // shortcut: custo fixo de um ponto achado na reanálise; derive do critério se ficar desequilibrado
 export interface ChapterAnalysis {
   at: number; hash: string; words: number; metrics: Metric[]
@@ -86,7 +88,7 @@ export default function AiChapters() {
     let fatos: string[] = []
     // maxLength limita cada texto: sem isso a resposta passa de maxTokens, é cortada e vira JSON inválido
     const str = (n: number) => ({ type: 'string', maxLength: n })
-    const notaNova = { type: 'object', additionalProperties: false, required: ['nota', 'motivo', 'falta'], properties: { nota: { type: 'integer', minimum: 0, maximum: 10 }, motivo: str(160), falta: { type: 'array', maxItems: 4, items: str(160) } } }
+    const notaNova = { type: 'object', additionalProperties: false, required: ['nota', 'motivo', 'falta'], properties: { nota: { type: 'integer', minimum: 0, maximum: 10 }, motivo: str(160), falta: { type: 'array', maxItems: MAX_ITENS, items: str(140) } } }
     const notaRev = { type: 'object', additionalProperties: false, required: ['motivo', 'resolvidos', 'novos'], properties: { motivo: str(160), resolvidos: { type: 'array', items: { type: 'integer', minimum: 1 } }, novos: { type: 'array', maxItems: 2, items: str(160) } } }
     const schemaOf = (rev: boolean) => ({
       type: 'object', additionalProperties: false, required: ['notas', 'problemas', 'fatos'],
@@ -113,16 +115,16 @@ ${parts[i]}
 ---
 ${rev ? `Esta parte já foi analisada. Pontos que faltavam em cada critério:
 ${KEYS.map(k => `- ${k}: ${pend[k].length ? pend[k].map((it, j) => `${j + 1}) ${it.t}`).join(' ') : 'nenhum'}`).join('\n')}
-Para cada critério, dê um motivo curto que cite o texto. Em "resolvidos", ponha os números dos pontos que o texto atual resolve de fato. Em "novos", ponha só problema claro que não está na lista (no máximo 2; o normal é nenhum): não reabra ponto resolvido, não repita um ponto da lista com outras palavras e não procure defeito só para ter o que apontar.` : `Dê uma nota honesta para cada critério, com um motivo curto que cite um exemplo do texto. Seja exigente: não dê 9 ou 10 sem motivo.
-Em "falta", liste o que impede a nota de ser 10: cada item é uma mudança concreta nesta parte, dizendo onde (até 4; vazio se a nota for 10). A nota sobe uma fração igual por item resolvido.`}
-Em "problemas", liste até 6 problemas concretos, mais graves primeiro, principalmente inconsistências. "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas; nunca é "o personagem deveria agir de outro jeito", falta de compaixão, de punição ou de moral.
+Para cada critério, dê um motivo curto que cite o texto. Em "resolvidos", ponha os números dos pontos que o texto atual resolve de fato. Em "novos", ponha só problema claro que não está na lista (no máximo 2; o normal é nenhum): não reabra ponto resolvido, não repita um ponto da lista com outras palavras e não procure defeito só para ter o que apontar.` : `Dê uma nota honesta para cada critério, com um motivo curto que cite um exemplo do texto. Seja justo: aponte o que está fraco, mas dê nota alta quando o texto merece; não procure defeito só para ter o que apontar.
+Em "falta", liste o que impede a nota de ser 10: cada item é uma mudança concreta nesta parte, dizendo onde. Liste só o que existe de fato, sem inventar item nem juntar dois num só. Se não há nada a melhorar no critério, deixe vazio e dê 10; nota abaixo de 10 exige pelo menos um item. A nota sobe uma fração igual por item resolvido.`}
+Em "problemas", liste só problemas concretos que existem (até 6, mais graves primeiro; lista vazia é normal quando o texto está bom), principalmente inconsistências. "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas; nunca é "o personagem deveria agir de outro jeito", falta de compaixão, de punição ou de moral.
 Não aponte como problema escolhas do mundo e do enredo: nível de violência, crueldade, costumes, regras da sociedade, decisões dos personagens. Se algo só parece improvável no mundo real, mas o mundo da história pode explicar, não é problema. "trecho" é a frase exata copiada do texto; "sugestao" é como corrigir.
 Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depois (ferimentos, objetos, quem está onde, horário, luz do céu).`
       let out = ''
       await streamChat([
-        { role: 'system', content: 'Você é um editor literário exigente de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. Responde só em JSON.' },
+        { role: 'system', content: 'Você é um editor literário justo de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. Responde só em JSON.' },
         { role: 'user', content: prompt }
-      ], t => { out += t }, { signal, temperature: 0.3, maxTokens: 2500, schema: schemaOf(rev) })
+      ], t => { out += t }, { signal, temperature: 0.3, maxTokens: rev ? 2500 : 4000, schema: schemaOf(rev) })
       const r = extractJSON<{ notas?: Record<string, { nota?: number; motivo?: string; falta?: string[]; resolvidos?: number[]; novos?: string[] }>; problemas?: Problem[]; fatos?: string[] }>(out)
       const pre = (t: string) => parts.length > 1 ? `Parte ${i + 1}: ${t}` : t
       for (const k of KEYS) {
@@ -136,8 +138,8 @@ Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depoi
           notas[k].itens.push([...prev!.notas[k].itens![i].map(it => feitos.has(it) ? { ...it, feito: true } : it), ...novos])
         } else {
           const nv = typeof v?.nota === 'number' ? Math.max(0, Math.min(10, v.nota)) : NaN // valida o que veio do modelo
-          const falta = nv < 10 ? (v?.falta || []).map(t => t?.trim()).filter(Boolean).slice(0, 4) : []
-          notas[k].notas.push(nv)
+          const falta = nv < 10 ? (v?.falta || []).map(t => t?.trim()).filter(Boolean).slice(0, MAX_ITENS) : []
+          notas[k].notas.push(isNaN(nv) || falta.length ? nv : 10) // sem nada a melhorar, a nota é 10: não deixa ponto perdido sem explicação
           notas[k].itens.push(falta.map(t => ({ t, custo: Math.round((10 - nv) / falta.length * 100) / 100 })))
         }
       }
