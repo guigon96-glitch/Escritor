@@ -50,6 +50,7 @@ export interface ChapterAnalysis {
 const kvKey = (id: string) => 'analise:' + id
 const avg = (xs: number[]) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 10) / 10 : 0
 export const overall = (a: ChapterAnalysis) => avg(KEYS.map(k => a.notas[k].nota))
+const geral = (a: ChapterAnalysis) => avg([overall(a), hygiene(a.metrics)])
 const f1 = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 // o livro é em português: sem isto o modelo às vezes sugere "palavras do inglês"
 const LINGUA = 'O livro é escrito em português do Brasil. Avalie como texto em português e escreva toda sugestão para ele; nunca sugira palavras, expressões ou referências de outra língua.'
@@ -292,11 +293,12 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
         <p className="muted">Lê cada capítulo, mede os vícios do revisor anti-IA e dá nota a cada critério de prosa, com os problemas e as inconsistências encontrados. Não altera o texto.</p>
         {chapters.length === 0 && <p className="muted">Nenhum capítulo com cenas no Manuscrito.</p>}
         <table className="ai-table">
-          <thead><tr><th>Capítulo</th><th title="Média das notas da IA">Prosa</th><th title="Vícios medidos pelo app">Anti-IA</th><th /></tr></thead>
+          <thead><tr><th>Capítulo</th><th title="Média entre prosa e anti-IA">Geral</th><th title="Média das notas da IA">Prosa</th><th title="Vícios medidos pelo app">Anti-IA</th><th /></tr></thead>
           <tbody>{chapters.map(ch => {
             const r = byCh.get(ch.id)
             return <tr key={ch.id}>
               <td><button className="linkish" onClick={() => setOpen(ch.id)} disabled={!r}>{ch.title}</button>{r && !fresh(ch) && <small className="muted"> (mudou)</small>}</td>
+              <td style={{ color: r ? color(geral(r)) : undefined }}>{r ? <b>{f1(geral(r))}</b> : '—'}</td>
               <td style={{ color: r ? color(overall(r)) : undefined }}>{r ? f1(overall(r)) : '—'}</td>
               <td style={{ color: r ? color(hygiene(r.metrics)) : undefined }}>{r ? f1(hygiene(r.metrics)) : '—'}</td>
               <td><button disabled={!!busy} onClick={() => run([ch])} title="Analisar este capítulo">↻</button></td>
@@ -307,7 +309,7 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
       {detail && a && <>
         <h3>{detail.title}</h3>
         <p className="muted">{a.words.toLocaleString('pt-BR')} palavras · analisado em {new Date(a.at).toLocaleString('pt-BR')}{!fresh(detail) && ' · o texto mudou depois disso'}</p>
-        <p><b style={{ fontSize: 22, color: color(overall(a)) }}>{f1(overall(a))}</b> prosa · <b style={{ color: color(hygiene(a.metrics)) }}>{f1(hygiene(a.metrics))}</b> anti-IA</p>
+        <p><b style={{ fontSize: 22, color: color(geral(a)) }}>{f1(geral(a))}</b> geral · <b style={{ color: color(overall(a)) }}>{f1(overall(a))}</b> prosa · <b style={{ color: color(hygiene(a.metrics)) }}>{f1(hygiene(a.metrics))}</b> anti-IA</p>
 
         {nJust(a) > 0 && <button className="primary" disabled={!!busy} onClick={() => runReverify(detail, a)}>Reverificar {nJust(a)} justificado(s)</button>}
         <h4>Notas por critério</h4>
