@@ -35,9 +35,12 @@ interface Problem {
 }
 // critério que cada tipo de problema derruba (para refazer a nota depois da justificativa)
 const CRIT_OF: Record<string, Crit> = { 'inconsistência': 'coerencia', 'ponto de vista': 'pov', 'tempo verbal': 'pov', 'diálogo': 'dialogo', 'mostrar x contar': 'mostrar', 'ritmo': 'ritmo', 'clichê ou vício de IA': 'originalidade', 'redundância': 'economia', 'clareza': 'clareza' }
+// ponto que falta para a nota subir; custo = quanto a nota sobe ao resolver (os pendentes somam 10 − nota)
+interface Item { t: string; custo: number; feito?: boolean }
+const NOVO_CUSTO = 0.5 // shortcut: custo fixo de um ponto achado na reanálise; derive do critério se ficar desequilibrado
 export interface ChapterAnalysis {
   at: number; hash: string; words: number; metrics: Metric[]
-  notas: Record<Crit, { nota: number; motivos: string[]; partes?: number[]; falta?: string[] }> // partes/falta: por parte do capítulo
+  notas: Record<Crit, { nota: number; motivos: string[]; partes?: number[]; itens?: Item[][] }> // partes/itens: por parte do capítulo
   problemas: Problem[]
   fichas?: string[] // o que a IA criou/preencheu nas fichas ao ler o capítulo
 }
@@ -75,26 +78,28 @@ export default function AiChapters() {
     const rules = (project.settings.aiRules || '').slice(0, RULES_CHARS)
     const genre = (project.settings.aiGenre || '').slice(0, GENRE_CHARS)
     const parts = chunks(text, PART_CHARS)
-    const notas = Object.fromEntries(KEYS.map(k => [k, { notas: [] as number[], motivos: [] as string[], falta: [] as string[] }])) as Record<Crit, { notas: number[]; motivos: string[]; falta: string[] }>
-    // análise anterior com texto diferente: cobra a meta "o que falta" que ela deixou
-    const prev = byCh.get(ch.id), prevOn = !!prev && prev.hash !== hash(text) && KEYS.some(k => prev.notas[k].falta?.length)
+    const notas = Object.fromEntries(KEYS.map(k => [k, { notas: [] as number[], motivos: [] as string[], itens: [] as Item[][] }])) as Record<Crit, { notas: number[]; motivos: string[]; itens: Item[][] }>
+    // reanálise: parte com lista anterior de pontos só marca os resolvidos e aceita poucos novos (histórico, sem caça às bruxas)
+    const prev = byCh.get(ch.id)
     const prevNota = (k: Crit, i: number) => { const n = prev!.notas[k], ps = (n.partes || []).filter(x => typeof x === 'number' && !isNaN(x)); return typeof n.partes?.[i] !== 'number' || isNaN(n.partes[i]) ? undefined : Math.min(10, n.partes[i] + n.nota - avg(ps)) } // inclui o que subiu por justificativa
     const problemas: Problem[] = [], log: string[] = []
     let fatos: string[] = []
     // maxLength limita cada texto: sem isso a resposta passa de maxTokens, é cortada e vira JSON inválido
     const str = (n: number) => ({ type: 'string', maxLength: n })
-    const nota = { type: 'object', additionalProperties: false, required: ['nota', 'motivo', 'falta', ...(prevOn ? ['cumpriu'] : [])], properties: { nota: { type: 'integer', minimum: 0, maximum: 10 }, motivo: str(160), falta: str(200), ...(prevOn && { cumpriu: { type: 'boolean' } }) } }
-    const schema = {
+    const notaNova = { type: 'object', additionalProperties: false, required: ['nota', 'motivo', 'falta'], properties: { nota: { type: 'integer', minimum: 0, maximum: 10 }, motivo: str(160), falta: { type: 'array', maxItems: 4, items: str(160) } } }
+    const notaRev = { type: 'object', additionalProperties: false, required: ['motivo', 'resolvidos', 'novos'], properties: { motivo: str(160), resolvidos: { type: 'array', items: { type: 'integer', minimum: 1 } }, novos: { type: 'array', maxItems: 2, items: str(160) } } }
+    const schemaOf = (rev: boolean) => ({
       type: 'object', additionalProperties: false, required: ['notas', 'problemas', 'fatos'],
       properties: {
-        notas: { type: 'object', additionalProperties: false, required: KEYS, properties: Object.fromEntries(KEYS.map(k => [k, nota])) },
+        notas: { type: 'object', additionalProperties: false, required: KEYS, properties: Object.fromEntries(KEYS.map(k => [k, rev ? notaRev : notaNova])) },
         problemas: { type: 'array', maxItems: 6, items: { type: 'object', additionalProperties: false, required: ['tipo', 'trecho', 'problema', 'sugestao'], properties: { tipo: { type: 'string', enum: TIPOS }, trecho: str(160), problema: str(220), sugestao: str(220) } } },
         fatos: { type: 'array', maxItems: 8, items: str(110) }
       }
-    }
+    })
     for (let i = 0; i < parts.length; i++) {
       setBusy(`Capítulo ${n} de ${of} ("${ch.title}"), parte ${i + 1} de ${parts.length}…`)
-      const metas = prevOn ? KEYS.map(k => ({ k, n: prevNota(k, i), f: prev!.notas[k].falta?.[i] })).filter(m => m.n !== undefined && m.n < 10 && m.f) : []
+      const rev = !!prev && KEYS.every(k => prev.notas[k].itens?.[i] && prevNota(k, i) !== undefined)
+      const pend = Object.fromEntries(KEYS.map(k => [k, rev ? prev!.notas[k].itens![i].filter(it => !it.feito) : []])) as Record<Crit, Item[]>
       const prompt = `Capítulo "${ch.title}", parte ${i + 1} de ${parts.length}.
 ${genre ? `\nGênero e convenções do livro (isto é intencional, NÃO é problema):\n${genre}\n` : ''}${rules ? `\nRegras de estilo do autor (avalie a prosa contra elas):\n${rules}\n` : ''}
 ${fichas ? `\nFichas dos personagens que aparecem (aponte contradição com elas):\n${fichas}\n` : ''}
@@ -106,9 +111,10 @@ Texto:
 ${parts[i]}
 
 ---
-${metas.length ? `\nO autor revisou esta parte. Na análise anterior, a nota e o que faltava para subir 1 ponto eram:\n${metas.map(m => `- ${m.k}: nota ${f1(m.n!)}; faltava: ${m.f}`).join('\n')}\nEm "cumpriu", diga se o texto agora resolve o que faltava (true) ou não (false); para critério sem meta, false.\n` : ''}
-Dê uma nota honesta para cada critério, com um motivo curto que cite um exemplo do texto. Seja exigente: não dê 9 ou 10 sem motivo.
-Em "falta", diga em uma frase concreta o que o autor precisa mudar nesta parte para a nota subir 1 ponto, citando onde (vazio se a nota for 10).
+${rev ? `Esta parte já foi analisada. Pontos que faltavam em cada critério:
+${KEYS.map(k => `- ${k}: ${pend[k].length ? pend[k].map((it, j) => `${j + 1}) ${it.t}`).join(' ') : 'nenhum'}`).join('\n')}
+Para cada critério, dê um motivo curto que cite o texto. Em "resolvidos", ponha os números dos pontos que o texto atual resolve de fato. Em "novos", ponha só problema claro que não está na lista (no máximo 2; o normal é nenhum): não reabra ponto resolvido, não repita um ponto da lista com outras palavras e não procure defeito só para ter o que apontar.` : `Dê uma nota honesta para cada critério, com um motivo curto que cite um exemplo do texto. Seja exigente: não dê 9 ou 10 sem motivo.
+Em "falta", liste o que impede a nota de ser 10: cada item é uma mudança concreta nesta parte, dizendo onde (até 4; vazio se a nota for 10). A nota sobe uma fração igual por item resolvido.`}
 Em "problemas", liste até 6 problemas concretos, mais graves primeiro, principalmente inconsistências. "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas; nunca é "o personagem deveria agir de outro jeito", falta de compaixão, de punição ou de moral.
 Não aponte como problema escolhas do mundo e do enredo: nível de violência, crueldade, costumes, regras da sociedade, decisões dos personagens. Se algo só parece improvável no mundo real, mas o mundo da história pode explicar, não é problema. "trecho" é a frase exata copiada do texto; "sugestao" é como corrigir.
 Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depois (ferimentos, objetos, quem está onde, horário, luz do céu).`
@@ -116,16 +122,24 @@ Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depoi
       await streamChat([
         { role: 'system', content: 'Você é um editor literário exigente de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. Responde só em JSON.' },
         { role: 'user', content: prompt }
-      ], t => { out += t }, { signal, temperature: 0.3, maxTokens: 2500, schema })
-      const r = extractJSON<{ notas?: Record<string, { nota?: number; motivo?: string; falta?: string; cumpriu?: boolean }>; problemas?: Problem[]; fatos?: string[] }>(out)
+      ], t => { out += t }, { signal, temperature: 0.3, maxTokens: 2500, schema: schemaOf(rev) })
+      const r = extractJSON<{ notas?: Record<string, { nota?: number; motivo?: string; falta?: string[]; resolvidos?: number[]; novos?: string[] }>; problemas?: Problem[]; fatos?: string[] }>(out)
       const pre = (t: string) => parts.length > 1 ? `Parte ${i + 1}: ${t}` : t
       for (const k of KEYS) {
-        const v = r.notas?.[k], meta = metas.find(m => m.k === k)
-        let nv = typeof v?.nota === 'number' ? Math.max(0, Math.min(10, v.nota)) : undefined // valida o que veio do modelo
-        if (meta && v?.cumpriu && nv !== undefined && nv < meta.n! + 1) { nv = Math.min(10, meta.n! + 1); notas[k].motivos.push(pre(`✓ Cumpriu o que faltava, +1 ponto (${meta.f})`)) } // meta cumprida garante o ponto
-        notas[k].notas.push(nv ?? NaN)
-        notas[k].falta.push(nv === 10 ? '' : v?.falta?.trim() || '')
+        const v = r.notas?.[k]
         if (v?.motivo?.trim()) notas[k].motivos.push(pre(v.motivo.trim()))
+        if (rev) { // nota = anterior + custo dos resolvidos − custo dos novos
+          const feitos = new Set((v?.resolvidos || []).filter(j => Number.isInteger(j) && j >= 1 && j <= pend[k].length).map(j => pend[k][j - 1]))
+          const novos = (v?.novos || []).map(t => t?.trim()).filter(Boolean).slice(0, 2).map(t => ({ t, custo: NOVO_CUSTO }))
+          const ganho = [...feitos].reduce((s, it) => s + it.custo, 0) - novos.reduce((s, it) => s + it.custo, 0)
+          notas[k].notas.push(Math.max(0, Math.min(10, prevNota(k, i)! + ganho)))
+          notas[k].itens.push([...prev!.notas[k].itens![i].map(it => feitos.has(it) ? { ...it, feito: true } : it), ...novos])
+        } else {
+          const nv = typeof v?.nota === 'number' ? Math.max(0, Math.min(10, v.nota)) : NaN // valida o que veio do modelo
+          const falta = nv < 10 ? (v?.falta || []).map(t => t?.trim()).filter(Boolean).slice(0, 4) : []
+          notas[k].notas.push(nv)
+          notas[k].itens.push(falta.map(t => ({ t, custo: Math.round((10 - nv) / falta.length * 100) / 100 })))
+        }
       }
       problemas.push(...(r.problemas || []).filter(p => p.problema?.trim()))
       fatos = [...fatos, ...(r.fatos || [])].join('\n').slice(-FACTS_CHARS).split('\n').filter(Boolean)
@@ -134,7 +148,7 @@ Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depoi
       log.push(...s.log)
       problemas.unshift(...s.conflicts.map(c => ({ tipo: 'inconsistência', trecho: '', problema: c, sugestao: 'Corrija o texto ou atualize a ficha (aba 🔄 Fichas).' })))
     }
-    const a: ChapterAnalysis = { at: Date.now(), hash: hash(text), words, metrics, problemas, fichas: log, notas: Object.fromEntries(KEYS.map(k => [k, { nota: avg(notas[k].notas.filter(x => !isNaN(x))), motivos: notas[k].motivos, partes: notas[k].notas, falta: notas[k].falta }])) as ChapterAnalysis['notas'] }
+    const a: ChapterAnalysis = { at: Date.now(), hash: hash(text), words, metrics, problemas, fichas: log, notas: Object.fromEntries(KEYS.map(k => [k, { nota: avg(notas[k].notas.filter(x => !isNaN(x))), motivos: notas[k].motivos, partes: notas[k].notas, itens: notas[k].itens }])) as ChapterAnalysis['notas'] }
     await db.kv.put({ key: kvKey(ch.id), value: a })
   }
 
@@ -256,7 +270,9 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
           <summary><b style={{ color: color(a.notas[k].nota) }}>{f1(a.notas[k].nota)}</b> {CRITERIA[k][0]}<Progress value={a.notas[k].nota} max={10} /></summary>
           <small className="muted">{CRITERIA[k][1]}</small>
           <ul>{a.notas[k].motivos.map((m, i) => <li key={i}>{m}</li>)}</ul>
-          {a.notas[k].falta?.some(Boolean) && <div><b>Para subir 1 ponto:</b><ul>{a.notas[k].falta!.map((f, i) => f && <li key={i}>{a.notas[k].falta!.length > 1 ? `Parte ${i + 1}: ` : ''}{f}</li>)}</ul></div>}
+          {a.notas[k].itens?.some(l => l.length) && <div><b>Para subir:</b><ul>{a.notas[k].itens!.flatMap((l, i) => l.map((it, j) => <li key={i + '-' + j} style={it.feito ? { opacity: 0.6 } : undefined}>
+            {a.notas[k].itens!.length > 1 ? `Parte ${i + 1}: ` : ''}{it.feito ? <s>{it.t}</s> : it.t} <small className="muted">{it.feito ? '✓ ' : ''}+{f1(it.custo)}</small>
+          </li>))}</ul></div>}
         </details>)}
 
         <h4>Revisor anti-IA (medido no texto)</h4>
