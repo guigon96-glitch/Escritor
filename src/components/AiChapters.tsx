@@ -73,7 +73,7 @@ export default function AiChapters() {
 
   const fresh = (ch: BNode) => { const a = byCh.get(ch.id); return !!a && a.hash === hash(chapterText(nodes, ch).text) }
 
-  async function analyse(ch: BNode, n: number, of: number, signal: AbortSignal) {
+  async function analyse(ch: BNode, n: number, of: number, signal: AbortSignal, zero = false) {
     const { scenes, sceneIds, text } = chapterText(nodes, ch)
     if (!text.trim()) return
     const { words, metrics } = proseMetrics(text, scenes)
@@ -83,7 +83,7 @@ export default function AiChapters() {
     const parts = chunks(text, PART_CHARS)
     const notas = Object.fromEntries(KEYS.map(k => [k, { notas: [] as number[], motivos: [] as string[], itens: [] as Item[][] }])) as Record<Crit, { notas: number[]; motivos: string[]; itens: Item[][] }>
     // reanálise: parte com lista anterior de pontos só marca os resolvidos e aceita poucos novos (histórico, sem caça às bruxas)
-    const prev = byCh.get(ch.id)
+    const prev = zero ? undefined : byCh.get(ch.id) // zero: análise pura, sem histórico (só substitui a antiga ao terminar)
     const prevNota = (k: Crit, i: number) => { const n = prev!.notas[k], ps = (n.partes || []).filter(x => typeof x === 'number' && !isNaN(x)); return typeof n.partes?.[i] !== 'number' || isNaN(n.partes[i]) ? undefined : Math.min(10, n.partes[i] + n.nota - avg(ps)) } // inclui o que subiu por justificativa
     const problemas: Problem[] = [], log: string[] = []
     // problemas anteriores (sem os conflitos de ficha, que syncEntities refaz); antigos sem "parte" vão pela parte onde está o trecho
@@ -233,10 +233,10 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
     } finally { setBusy('') }
   }
 
-  const run = async (list: BNode[]) => {
+  const run = async (list: BNode[], zero = false) => {
     setError(''); abort.current = new AbortController()
     try {
-      for (let i = 0; i < list.length; i++) await analyse(list[i], i + 1, list.length, abort.current.signal)
+      for (let i = 0; i < list.length; i++) await analyse(list[i], i + 1, list.length, abort.current.signal, zero)
       if (list.length === 1) setOpen(list[0].id)
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError(e instanceof LLMError ? e.message : 'Erro inesperado: ' + (e as Error).message)
@@ -252,6 +252,7 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
       {busy ? <button onClick={() => abort.current?.abort()}>■ Parar</button>
         : <button className="primary" disabled={!pending.length} onClick={() => run(pending)}>{!pending.length ? 'Tudo analisado' : pending.length === chapters.length ? 'Analisar todos' : `Analisar ${pending.length} pendente(s)`}</button>}
       {detail && <button onClick={() => setOpen(null)}>← Todos os capítulos</button>}
+      {detail && !busy && <button onClick={() => confirm(`Analisar "${detail.title}" do zero? As notas, os problemas e as justificativas deste capítulo serão substituídos quando a nova análise terminar.`) && run([detail], true)} title="Ignora o histórico deste capítulo">Analisar do zero</button>}
     </div>
     <div className="ai-scroll">
       {busy && <p className="muted" aria-live="polite">{busy} (cada parte leva cerca de um minuto)</p>}
