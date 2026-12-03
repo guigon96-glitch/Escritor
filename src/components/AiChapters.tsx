@@ -15,7 +15,7 @@ export const CRITERIA = {
   pov: ['Ponto de vista', 'Um POV por cena, sem pular para a cabeça de outro; o narrador só sabe o que o POV sabe; tempo verbal estável.'],
   dialogo: ['Diálogo', 'Falas naturais, cada personagem com voz própria, sem exposição para o leitor.'],
   mostrar: ['Mostrar x contar', 'Emoção e informação vêm por ação, corpo e detalhe, não por explicação do narrador.'],
-  sentidos: ['Detalhe concreto', 'Detalhes sensoriais específicos deste mundo, não genéricos de fantasia.'],
+  sentidos: ['Detalhe concreto', 'Detalhes sensoriais específicos deste mundo, não genéricos de fantasia. Vale a precisão, não a quantidade: um cheiro por cena, sem empilhar adjetivos.'],
   economia: ['Economia', 'Sem frase que repete o que já foi mostrado, sem enchimento, sem fecho moral.'],
   tensao: ['Tensão', 'Algo está em jogo e piora; a cena tem conflito e consequência.'],
   coerencia: ['Coerência', 'Sem contradição de fatos, nomes, lugares, ferimentos, tempo ou com as fichas dos personagens.'],
@@ -37,7 +37,7 @@ interface Problem {
 // critério que cada tipo de problema derruba (para refazer a nota depois da justificativa)
 const CRIT_OF: Record<string, Crit> = { 'inconsistência': 'coerencia', 'ponto de vista': 'pov', 'tempo verbal': 'pov', 'diálogo': 'dialogo', 'mostrar x contar': 'mostrar', 'ritmo': 'ritmo', 'clichê ou vício de IA': 'originalidade', 'redundância': 'economia', 'clareza': 'clareza' }
 // ponto que falta para a nota subir; custo = quanto a nota sobe ao resolver (os pendentes somam 10 − nota)
-interface Item { t: string; custo: number; feito?: boolean }
+interface Item { t: string; custo: number; feito?: boolean; justificativa?: string; veredito?: Problem['veredito'] }
 // shortcut: teto de itens por critério só para a resposta caber em maxTokens; suba junto com maxTokens se o modelo tiver mais contexto
 const MAX_ITENS = 10
 const NOVO_CUSTO = 0.5 // shortcut: custo fixo de um ponto achado na reanálise; derive do critério se ficar desequilibrado
@@ -51,6 +51,10 @@ const kvKey = (id: string) => 'analise:' + id
 const avg = (xs: number[]) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 10) / 10 : 0
 export const overall = (a: ChapterAnalysis) => avg(KEYS.map(k => a.notas[k].nota))
 const f1 = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+// o livro é em português: sem isto o modelo às vezes sugere "palavras do inglês"
+const LINGUA = 'O livro é escrito em português do Brasil. Avalie como texto em português e escreva toda sugestão para ele; nunca sugira palavras, expressões ou referências de outra língua.'
+// guia anti-IA medido pelo app, para a IA não pedir o contrário (mais cheiros, mais comparações…)
+const guia = (ms: Metric[]) => `Guia da casa (medido pelo app; nunca sugira o contrário, como mais cheiros, mais comparações ou mais adjetivos):\n${ms.map(m => `- ${m.label}: ${m.hint}`).join('\n')}\n`
 const color = (n: number) => n >= 8 ? 'var(--ok, #2e7d32)' : n >= 6 ? 'var(--warn, #b7791f)' : 'var(--danger)'
 
 function chapterText(nodes: BNode[], ch: BNode) {
@@ -110,6 +114,7 @@ export default function AiChapters() {
       const abertos = rev ? prevProbs.filter(p => p.parte === i && !p.veredito?.aceita) : []
       const prompt = `Capítulo "${ch.title}", parte ${i + 1} de ${parts.length}.
 ${genre ? `\nGênero e convenções do livro (isto é intencional, NÃO é problema):\n${genre}\n` : ''}${rules ? `\nRegras de estilo do autor (avalie a prosa contra elas):\n${rules}\n` : ''}
+${guia(metrics)}
 ${fichas ? `\nFichas dos personagens que aparecem (aponte contradição com elas):\n${fichas}\n` : ''}
 ${fatos.length ? `\nFatos já estabelecidos nas partes anteriores deste capítulo (aponte contradição com eles):\n- ${fatos.join('\n- ')}\n` : ''}
 Critérios (nota de 0 a 10; 10 = publicável, 5 = mediano, 0 = falha grave):
@@ -131,7 +136,7 @@ Não aponte como problema escolhas do mundo e do enredo: nível de violência, c
 Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depois (ferimentos, objetos, quem está onde, horário, luz do céu).`
       let out = ''
       await streamChat([
-        { role: 'system', content: 'Você é um editor literário justo de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. Responde só em JSON.' },
+        { role: 'system', content: 'Você é um editor literário justo de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. ' + LINGUA + ' Responde só em JSON.' },
         { role: 'user', content: prompt }
       ], t => { out += t }, { signal, temperature: 0.3, maxTokens: rev ? 2500 : 4000, schema: schemaOf(rev) })
       const r = extractJSON<{ notas?: Record<string, { nota?: number; motivo?: string; falta?: string[]; resolvidos?: number[]; novos?: string[] }>; problemas?: Problem[]; problemasResolvidos?: number[]; fatos?: string[] }>(out)
@@ -160,7 +165,8 @@ Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depoi
       log.push(...s.log)
       problemas.unshift(...s.conflicts.map(c => ({ tipo: 'inconsistência', trecho: '', problema: c, sugestao: 'Corrija o texto ou atualize a ficha (aba 🔄 Fichas).' })))
     }
-    const a: ChapterAnalysis = { at: Date.now(), hash: hash(text), words, metrics, problemas, fichas: log, notas: Object.fromEntries(KEYS.map(k => [k, { nota: avg(notas[k].notas.filter(x => !isNaN(x))), motivos: notas[k].motivos, partes: notas[k].notas, itens: notas[k].itens }])) as ChapterAnalysis['notas'] }
+    const just = new Map((prev?.metrics || []).map(m => [m.key, m.justificativa]))
+    const a: ChapterAnalysis = { at: Date.now(), hash: hash(text), words, metrics: metrics.map(m => just.get(m.key)?.trim() ? { ...m, justificativa: just.get(m.key) } : m), problemas, fichas: log, notas: Object.fromEntries(KEYS.map(k => [k, { nota: avg(notas[k].notas.filter(x => !isNaN(x))), motivos: notas[k].motivos, partes: notas[k].notas, itens: notas[k].itens }])) as ChapterAnalysis['notas'] }
     await db.kv.put({ key: kvKey(ch.id), value: a })
   }
 
@@ -168,26 +174,31 @@ Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depoi
   async function reverify(ch: BNode, a: ChapterAnalysis, signal: AbortSignal) {
     const { text } = chapterText(nodes, ch)
     const genre = (project.settings.aiGenre || '').slice(0, GENRE_CHARS), rules = (project.settings.aiRules || '').slice(0, RULES_CHARS)
-    const todo = a.problemas.map((p, i) => ({ p, i })).filter(({ p }) => p.justificativa?.trim() && !p.veredito)
-    const problemas = [...a.problemas], notas = { ...a.notas }
+    type Todo = { p: Problem; i: number } | { it: Item; k: Crit; parte: number; j: number }
+    const todo: Todo[] = [...a.problemas.map((p, i) => ({ p, i })).filter(({ p }) => p.justificativa?.trim() && !p.veredito),
+      ...KEYS.flatMap(k => (a.notas[k].itens || []).flatMap((l, parte) => l.map((it, j) => ({ it, k, parte, j })))).filter(({ it }) => it.justificativa?.trim() && !it.veredito && !it.feito)]
+    const problemas = [...a.problemas], notas = Object.fromEntries(KEYS.map(k => [k, { ...a.notas[k], itens: a.notas[k].itens?.map(l => [...l]) }])) as ChapterAnalysis['notas']
     for (let g = 0; g < todo.length; g += 4) { // 4 por chamada para caber no contexto
       const group = todo.slice(g, g + 4)
       setBusy(`Reavaliando justificativas ${g + 1}–${g + group.length} de ${todo.length} ("${ch.title}")…`)
-      const crits = [...new Set(group.map(({ p }) => CRIT_OF[p.tipo]).filter(Boolean))]
+      const crits = [...new Set(group.map(g => 'p' in g ? CRIT_OF[g.p.tipo] : undefined).filter((k): k is Crit => !!k))]
       const ctx = (t: string) => { const at = t ? text.indexOf(t.slice(0, 60)) : -1; return at < 0 ? '(trecho não localizado no texto atual)' : text.slice(Math.max(0, at - 900), at + t.length + 900) }
-      const prompt = `${genre ? `Gênero e convenções do livro (intencionais):\n${genre}\n\n` : ''}${rules ? `Regras de estilo do autor:\n${rules}\n\n` : ''}Você apontou estes problemas no capítulo "${ch.title}" e o autor justificou cada um.
-${group.map(({ p }, k) => `
-P${k + 1} [${p.tipo}] ${p.problema}
-Trecho: "${p.trecho || '—'}"
+      const prompt = `${genre ? `Gênero e convenções do livro (intencionais):\n${genre}\n\n` : ''}${rules ? `Regras de estilo do autor:\n${rules}\n\n` : ''}${guia(a.metrics)}
+Você apontou estes problemas no capítulo "${ch.title}" e o autor justificou cada um.
+${group.map((g, k) => 'p' in g ? `
+P${k + 1} [${g.p.tipo}] ${g.p.problema}
+Trecho: "${g.p.trecho || '—'}"
 Contexto no texto:
-${ctx(p.trecho)}
-Justificativa do autor: ${p.justificativa!.trim()}`).join('\n')}
+${ctx(g.p.trecho)}
+Justificativa do autor: ${g.p.justificativa!.trim()}` : `
+P${k + 1} [ponto para subir a nota de ${CRITERIA[g.k][0]}] ${g.it.t}
+Justificativa do autor: ${g.it.justificativa!.trim()}`).join('\n')}
 ${crits.length ? `\nNotas atuais: ${crits.map(k => `${k} (${CRITERIA[k][0]}) = ${notas[k].nota}`).join('; ')}` : ''}
 
 ---
 O autor conhece o mundo, a cultura e o enredo do livro melhor que você; a explicação não precisa estar neste capítulo, o leitor pode entendê-la ao longo do livro.
 Para cada P:
-- "aceita" = true quando a justificativa explica uma intenção ou uma regra do mundo (tom, cultura, crueldade, costumes, decisão de personagem) e não contradiz um fato escrito no texto. Explique em uma frase por que aceitou.
+- "aceita" = true quando a justificativa explica uma intenção ou uma regra do mundo (tom, cultura, crueldade, costumes, decisão de personagem) e não contradiz um fato escrito no texto, ou quando mostra que o ponto contraria as regras do autor ou o guia da casa. Explique em uma frase por que aceitou.
 - "aceita" = false só quando a justificativa contradiz o texto, não responde ao problema apontado, ou o problema é erro objetivo (fato contraditório, gramática, frase confusa). Diga direto por quê, citando o texto.
 ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listado em "Notas atuais": suba quando o problema dele foi aceito.' : 'Em "notas", devolva um objeto vazio.'}`
       const str = (n: number) => ({ type: 'string', maxLength: n })
@@ -200,7 +211,7 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
       }
       let out = ''
       await streamChat([
-        { role: 'system', content: 'Você é um editor literário de ficção adulta e sombria. Respeita a intenção do autor e as regras do mundo dele; recusa a defesa só quando ela contradiz o texto ou não responde ao problema. Responde só em JSON.' },
+        { role: 'system', content: 'Você é um editor literário de ficção adulta e sombria. Respeita a intenção do autor e as regras do mundo dele; recusa a defesa só quando ela contradiz o texto ou não responde ao problema. ' + LINGUA + ' Responde só em JSON.' },
         { role: 'user', content: prompt }
       ], t => { out += t }, { signal, temperature: 0.3, maxTokens: 2000, schema })
       const r = extractJSON<{ vereditos?: { p: string; aceita: boolean; resposta: string }[]; notas?: Record<string, { nota?: number; motivo?: string }> }>(out)
@@ -208,14 +219,20 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
       for (const v of r.vereditos || []) {
         const it = group[+String(v.p).slice(1) - 1]
         if (!it || typeof v.aceita !== 'boolean') continue
-        problemas[it.i] = { ...problemas[it.i], veredito: { aceita: v.aceita, resposta: v.resposta?.trim() || '', at: Date.now() } }
+        const veredito = { aceita: v.aceita, resposta: v.resposta?.trim() || '', at: Date.now() }
+        if (!('p' in it)) { // ponto "para subir": aceito vira resolvido e a nota sobe o custo dele
+          notas[it.k].itens![it.parte][it.j] = { ...it.it, veredito, feito: v.aceita || undefined }
+          if (v.aceita) notas[it.k] = { ...notas[it.k], nota: Math.min(10, Math.round((notas[it.k].nota + it.it.custo / (notas[it.k].itens!.length || 1)) * 100) / 100) }
+          continue
+        }
+        problemas[it.i] = { ...problemas[it.i], veredito }
         const k = CRIT_OF[it.p.tipo]
         if (v.aceita && k) aceitos.set(k, (aceitos.get(k) || 0) + 1)
       }
       // a nota só muda com justificativa aceita, e sobe pelo menos 1 por problema retirado; recusa não derruba a nota
       for (const [k, n] of aceitos) {
         const v = r.notas?.[k], modelo = typeof v?.nota === 'number' ? v.nota : 0
-        notas[k] = { nota: Math.min(10, Math.max(notas[k].nota + n, modelo)), motivos: [...notas[k].motivos, `Reavaliação após justificativa aceita: ${v?.motivo?.trim() || `${n} problema(s) retirado(s)`}`] }
+        notas[k] = { ...notas[k], nota: Math.min(10, Math.max(notas[k].nota + n, modelo)), motivos: [...notas[k].motivos, `Reavaliação após justificativa aceita: ${v?.motivo?.trim() || `${n} problema(s) retirado(s)`}`] }
       }
     }
     await db.kv.put({ key: kvKey(ch.id), value: { ...a, problemas, notas } })
@@ -225,6 +242,20 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
     const a = (await db.kv.get(kvKey(ch.id)))?.value as ChapterAnalysis | undefined // relê: não perde outra justificativa salva há pouco
     if (a) await db.kv.put({ key: kvKey(ch.id), value: { ...a, problemas: a.problemas.map((p, j) => j === i ? { ...p, justificativa: v, veredito: v.trim() === (p.justificativa || '').trim() ? p.veredito : undefined } : p) } })
   }
+
+  const saveJustItem = async (ch: BNode, k: Crit, i: number, j: number, v: string) => {
+    const a = (await db.kv.get(kvKey(ch.id)))?.value as ChapterAnalysis | undefined
+    const it = a?.notas[k].itens?.[i]?.[j]
+    if (!a || !it) return
+    const itens = a.notas[k].itens!.map((l, x) => x === i ? l.map((y, z) => z === j ? { ...y, justificativa: v, veredito: v.trim() === (y.justificativa || '').trim() ? y.veredito : undefined } : y) : l)
+    await db.kv.put({ key: kvKey(ch.id), value: { ...a, notas: { ...a.notas, [k]: { ...a.notas[k], itens } } } })
+  }
+  // métrica medida pelo app: a defesa do autor basta (são as regras dele), sem passar pela IA
+  const saveJustMetric = async (ch: BNode, key: string, v: string) => {
+    const a = (await db.kv.get(kvKey(ch.id)))?.value as ChapterAnalysis | undefined
+    if (a) await db.kv.put({ key: kvKey(ch.id), value: { ...a, metrics: a.metrics.map(m => m.key === key ? { ...m, justificativa: v } : m) } })
+  }
+  const nJust = (a: ChapterAnalysis) => a.problemas.filter(p => p.justificativa?.trim() && !p.veredito).length + KEYS.reduce((s, k) => s + (a.notas[k].itens || []).flat().filter(it => it.justificativa?.trim() && !it.veredito && !it.feito).length, 0)
 
   const runReverify = async (ch: BNode, a: ChapterAnalysis) => {
     setError(''); abort.current = new AbortController()
@@ -278,6 +309,7 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
         <p className="muted">{a.words.toLocaleString('pt-BR')} palavras · analisado em {new Date(a.at).toLocaleString('pt-BR')}{!fresh(detail) && ' · o texto mudou depois disso'}</p>
         <p><b style={{ fontSize: 22, color: color(overall(a)) }}>{f1(overall(a))}</b> prosa · <b style={{ color: color(hygiene(a.metrics)) }}>{f1(hygiene(a.metrics))}</b> anti-IA</p>
 
+        {nJust(a) > 0 && <button className="primary" disabled={!!busy} onClick={() => runReverify(detail, a)}>Reverificar {nJust(a)} justificado(s)</button>}
         <h4>Notas por critério</h4>
         {[...KEYS].sort((x, y) => a.notas[x].nota - a.notas[y].nota).map(k => <details key={k} className="ai-item">
           <summary><b style={{ color: color(a.notas[k].nota) }}>{f1(a.notas[k].nota)}</b> {CRITERIA[k][0]}<Progress value={a.notas[k].nota} max={10} /></summary>
@@ -285,20 +317,26 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
           <ul>{a.notas[k].motivos.map((m, i) => <li key={i}>{m}</li>)}</ul>
           {a.notas[k].itens?.some(l => l.length) && <div><b>Para subir:</b><ul>{a.notas[k].itens!.flatMap((l, i) => l.map((it, j) => <li key={i + '-' + j} style={it.feito ? { opacity: 0.6 } : undefined}>
             {a.notas[k].itens!.length > 1 ? `Parte ${i + 1}: ` : ''}{it.feito ? <s>{it.t}</s> : it.t} <small className="muted">{it.feito ? '✓ ' : ''}+{f1(it.custo)}</small>
+            {(!it.feito || it.justificativa) && <details open={!!it.justificativa}><summary><small>Justificar</small></summary>
+              <LazyText value={it.justificativa || ''} rows={2} placeholder="Por que isto não deve entrar? Ex.: contraria o guia da casa (um cheiro por cena)." onCommit={v => saveJustItem(detail, k, i, j, v)} />
+            </details>}
+            {it.veredito && <div role="status" style={{ color: it.veredito.aceita ? 'var(--ok, #2e7d32)' : 'var(--danger)' }}><b>{it.veredito.aceita ? '✓ Justificativa aceita' : '✗ Justificativa recusada'}:</b> {it.veredito.resposta}</div>}
           </li>))}</ul></div>}
         </details>)}
 
         <h4>Revisor anti-IA (medido no texto)</h4>
         {a.metrics.map(m => <details key={m.key} className="ai-item">
-          <summary style={{ color: over(m) ? 'var(--danger)' : undefined }}>{over(m) ? '✗' : '✓'} {m.label}: <b>{String(m.value).replace('.', ',')}</b> <small className="muted">{m.unit}, limite {String(m.limit).replace('.', ',')}</small></summary>
+          <summary style={{ color: over(m) && !m.justificativa?.trim() ? 'var(--danger)' : undefined }}>{!over(m) ? '✓' : m.justificativa?.trim() ? '✓ justificado ·' : '✗'} {m.label}: <b>{String(m.value).replace('.', ',')}</b> <small className="muted">{m.unit}, limite {String(m.limit).replace('.', ',')}</small></summary>
           <small className="muted">{m.hint}</small>
+          {(over(m) || m.justificativa) && <details open={!!m.justificativa}><summary><small>Justificar</small></summary>
+            <LazyText value={m.justificativa || ''} rows={2} placeholder="Por que aqui passar do limite é intencional? Com justificativa, conta como dentro do limite na nota anti-IA." onCommit={v => saveJustMetric(detail, m.key, v)} />
+          </details>}
           {m.examples.length > 0 && <ul>{m.examples.map((e, i) => <li key={i}><button className="linkish" onClick={() => ws.openSearch(e.replace(/^…|…$/g, '').slice(30, 70).trim())}>{e}</button></li>)}</ul>}
         </details>)}
 
         {!!a.fichas?.length && <details className="ai-item"><summary>Fichas criadas ou preenchidas ao ler ({a.fichas.length})</summary><ul>{a.fichas.map((l, i) => <li key={i}>{l}</li>)}</ul></details>}
         <h4>Problemas e inconsistências ({a.problemas.length})</h4>
         {a.problemas.length === 0 && <p className="muted">Nenhum apontado.</p>}
-        {a.problemas.some(p => p.justificativa?.trim() && !p.veredito) && <button className="primary" disabled={!!busy} onClick={() => runReverify(detail, a)}>Reverificar {a.problemas.filter(p => p.justificativa?.trim() && !p.veredito).length} justificado(s)</button>}
         {a.problemas.map((p, i) => <div key={i} className="ai-item" style={p.veredito?.aceita ? { opacity: 0.6 } : undefined}>
           <b>{p.tipo}</b>: {p.veredito?.aceita ? <s>{p.problema}</s> : p.problema}
           {p.trecho && <div><button className="linkish" title="Achar no texto" onClick={() => ws.openSearch(p.trecho.slice(0, 60))}>“{p.trecho}”</button></div>}

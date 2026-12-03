@@ -11,6 +11,7 @@ export interface Metric {
   unit: string           // "por mil palavras", "no capítulo"…
   hint: string           // o que fazer
   examples: string[]     // trechos encontrados
+  justificativa?: string // defesa do autor: conta como dentro do limite
 }
 
 const W = '\\p{L}'
@@ -94,8 +95,8 @@ export function proseMetrics(text: string, scenes: number): { words: number; met
 /** true quando a métrica passou do limite. */
 export const over = (x: Metric) => x.minimum ? x.value < x.limit : x.value > x.limit
 
-/** Nota automática de higiene: fração das métricas dentro do limite, de 0 a 10. */
-export const hygiene = (ms: Metric[]) => Math.round(ms.filter(x => !over(x)).length / ms.length * 100) / 10
+/** Nota automática de higiene: fração das métricas dentro do limite (ou justificadas), de 0 a 10. */
+export const hygiene = (ms: Metric[]) => Math.round(ms.filter(x => !over(x) || x.justificativa?.trim()).length / ms.length * 100) / 10
 
 /** Divide o texto em partes de até `size` caracteres, cortando em fim de parágrafo. */
 export function chunks(text: string, size: number): string[] {
