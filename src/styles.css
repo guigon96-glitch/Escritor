@@ -344,7 +344,8 @@ button.sprint.on { background: var(--accent); color: var(--accent-ink); margin-l
 .hb-v { text-align: right; color: var(--muted); }
 
 /* ---------- Compile / search / names / settings ---------- */
-.compile { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; }
+.compile { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; }
+.compile .seg { display: flex; flex-wrap: wrap; }
 .compile-tree { max-height: 55vh; overflow: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .results { list-style: none; padding: 0; margin: 0; max-height: 55vh; overflow: auto; }
 .results li { padding: 10px; border-radius: 8px; cursor: pointer; border-bottom: 1px solid var(--line); }

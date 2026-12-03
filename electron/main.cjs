@@ -127,6 +127,24 @@ ipcMain.handle('update:check', async () => {
 ipcMain.handle('update:install', () => { autoUpdater.quitAndInstall(false, true) })
 ipcMain.handle('app:version', () => app.getVersion())
 
+/* ---------------- PDF direto (marcadores pelos títulos + PDF com tags) ---------------- */
+// O livro é gravado num HTML temporário (data: URL estoura com livros grandes) e impresso numa janela oculta.
+ipcMain.handle('pdf:print', async (_e, html, opts = {}) => {
+  const file = path.join(os.tmpdir(), `tinteiro-pdf-${process.pid}-${Date.now()}.html`)
+  fs.writeFileSync(file, html, 'utf8')
+  const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } })
+  try {
+    await w.loadFile(file)
+    return await w.webContents.printToPDF({
+      preferCSSPageSize: true, printBackground: true,
+      generateDocumentOutline: !!opts.outline, generateTaggedPDF: !!opts.tagged
+    })
+  } finally {
+    w.destroy()
+    fs.rm(file, { force: true }, () => {})
+  }
+})
+
 app.on('window-all-closed', () => app.quit())
 
 /* ---------------- IA local (LM Studio) ---------------- */

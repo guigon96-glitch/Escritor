@@ -16,6 +16,33 @@ import { templateFor } from '../lib/templates'
 
 export const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Garamond', 'Palatino Linotype', 'Inter', 'Arial', 'Courier New']
 
+/* ---------- ler em voz alta (voz do sistema: SAPI no Windows) ---------- */
+function ReadAloud({ editor }: { editor: TEditor }) {
+  const [on, setOn] = useState(false)
+  useEffect(() => () => { if ('speechSynthesis' in window) speechSynthesis.cancel() }, [])
+  if (!('speechSynthesis' in window)) return null
+  const start = () => {
+    const { from, to, empty } = editor.state.selection
+    const text = empty ? editor.getText({ blockSeparator: '\n' }) : editor.state.doc.textBetween(from, to, '\n')
+    // um trecho por parágrafo: o Chrome corta falas muito longas
+    const parts = text.split(/\n+/).map(s => s.trim()).filter(Boolean)
+    if (!parts.length) return
+    speechSynthesis.cancel()
+    const voices = speechSynthesis.getVoices()
+    const voice = voices.find(v => v.lang.replace('_', '-').toLowerCase() === 'pt-br') || voices.find(v => v.lang.toLowerCase().startsWith('pt'))
+    parts.forEach((p, i) => {
+      const u = new SpeechSynthesisUtterance(p)
+      u.lang = 'pt-BR'
+      if (voice) u.voice = voice
+      if (i === parts.length - 1) u.onend = u.onerror = () => setOn(false)
+      speechSynthesis.speak(u)
+    })
+    setOn(true)
+  }
+  const stop = () => { speechSynthesis.cancel(); setOn(false) }
+  return <button className={on ? 'on' : ''} title={on ? 'Parar leitura' : 'Ler em voz alta (o trecho selecionado ou a cena inteira)'} onMouseDown={e => e.preventDefault()} onClick={on ? stop : start}>{on ? '⏹' : '🔊'}</button>
+}
+
 /* ---------- search helpers ---------- */
 type Range = { from: number; to: number }
 function findAll(editor: TEditor, term: string, matchCase: boolean): Range[] {
@@ -279,6 +306,7 @@ export default function Editor({ node }: { node: BNode }) {
       <span className="sep" />
       {btn('🔍', finding, () => setFinding(f => !f), 'Buscar e substituir (Ctrl+F)')}
       {btn('✂', false, splitHere, 'Dividir: o texto a partir do cursor vira uma nova cena')}
+      <ReadAloud editor={editor} />
       <span className="sep" />
       {btn('A−', false, () => setSetting({ fontSize: Math.max(12, s.fontSize - 1) }), 'Diminuir fonte')}
       {btn('A+', false, () => setSetting({ fontSize: Math.min(32, s.fontSize + 1) }), 'Aumentar fonte')}

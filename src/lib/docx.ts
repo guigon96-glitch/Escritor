@@ -40,7 +40,7 @@ export async function importTextFile(file: File): Promise<string> {
 
 /* ---------- Export / compile ---------- */
 
-export interface CompileItem { kind: 'chapter' | 'scene'; title: string; html: string; depth: number }
+export interface CompileItem { kind: 'chapter' | 'scene'; title: string; html: string; depth: number; synopsis?: string }
 
 export interface CompileOptions {
   title: string
@@ -249,6 +249,72 @@ function htmlToMarkdown(html: string): string {
       default: return inline(e)
     }
   }).join('\n\n')
+}
+
+/* ---------- OPML (esboço para Scrivener, OmniOutliner, Workflowy…) ---------- */
+export function compileOpml(items: CompileItem[], opts: CompileOptions): string {
+  const a = (s: string) => xesc(s).replace(/\n/g, '&#10;')
+  let body = '', open = 0
+  for (const it of items) {
+    if (it.kind === 'chapter') {
+      body += '</outline>'.repeat(open) // capítulos são irmãos no esboço
+      body += `<outline text="${a(it.title)}"${it.synopsis ? ` _note="${a(it.synopsis)}"` : ''}>`
+      open = 1
+    } else body += `<outline text="${a(it.title)}" _note="${a(it.synopsis || htmlToText(it.html).slice(0, 2000))}"/>`
+  }
+  body += '</outline>'.repeat(open)
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0"><head><title>${xesc(opts.title)}</title><ownerName>${xesc(opts.author)}</ownerName></head><body>${body}</body></opml>`
+}
+
+/* ---------- LaTeX (classe book) ---------- */
+const texEsc = (s: string) => s.replace(/\\/g, '\\textbackslash{}').replace(/([#$%&_{}])/g, '\\$1').replace(/~/g, '\\textasciitilde{}').replace(/\^/g, '\\textasciicircum{}')
+
+function htmlToLatex(html: string): string {
+  const doc = new DOMParser().parseFromString(`<div>${html.replace(/<mark\b[^>]*>[\s\S]*?<\/mark>/g, '')}</div>`, 'text/html')
+  const inline = (n: Node): string => Array.from(n.childNodes).map(c => {
+    if (c.nodeType === Node.TEXT_NODE) return texEsc(c.textContent || '')
+    const e = c as HTMLElement, inner = inline(e)
+    switch (e.tagName) {
+      case 'STRONG': case 'B': return `\\textbf{${inner}}`
+      case 'EM': case 'I': return `\\emph{${inner}}`
+      case 'U': return `\\underline{${inner}}`
+      case 'BR': return '\\\\\n'
+      default: return inner
+    }
+  }).join('')
+  return Array.from(doc.body.firstElementChild!.children).map(e => {
+    switch (e.tagName) {
+      case 'H1': case 'H2': return `\\section*{${inline(e)}}`
+      case 'H3': return `\\subsection*{${inline(e)}}`
+      case 'BLOCKQUOTE': return `\\begin{quote}\n${Array.from(e.children).map(inline).join('\n\n')}\n\\end{quote}`
+      case 'UL': return `\\begin{itemize}\n${Array.from(e.children).map(li => '\\item ' + inline(li)).join('\n')}\n\\end{itemize}`
+      case 'OL': return `\\begin{enumerate}\n${Array.from(e.children).map(li => '\\item ' + inline(li)).join('\n')}\n\\end{enumerate}`
+      case 'HR': return '\\begin{center}* * *\\end{center}'
+      default: return (e as HTMLElement).style?.textAlign === 'center' ? `\\begin{center}${inline(e)}\\end{center}` : inline(e)
+    }
+  }).filter(Boolean).join('\n\n')
+}
+
+export function compileLatex(items: CompileItem[], opts: CompileOptions): string {
+  const out = [
+    `\\documentclass[${opts.fontSize >= 12 ? '12pt' : '11pt'},a5paper]{book}`,
+    '\\usepackage[utf8]{inputenc}', '\\usepackage[T1]{fontenc}', '\\usepackage[brazilian]{babel}', '\\usepackage{setspace}',
+    `\\setstretch{${opts.lineSpacing}}`, opts.indent ? '' : '\\setlength{\\parindent}{0pt}\\setlength{\\parskip}{0.8em}',
+    `\\title{${texEsc(opts.title)}}`, `\\author{${texEsc(opts.author)}}`, '\\date{}', '\\begin{document}'
+  ]
+  if (opts.titlePage) out.push('\\maketitle')
+  let prevScene = false
+  for (const it of items) {
+    if (it.kind === 'chapter') { out.push(opts.chapterTitles ? `\\chapter*{${texEsc(it.title)}}\n\\addcontentsline{toc}{chapter}{${texEsc(it.title)}}` : (opts.chapterPageBreak ? '\\clearpage' : '')); prevScene = false }
+    else {
+      if (prevScene && !opts.sceneTitles) out.push(`\\begin{center}${texEsc(opts.sceneSeparator)}\\end{center}`)
+      if (opts.sceneTitles) out.push(`\\section*{${texEsc(it.title)}}`)
+      out.push(htmlToLatex(it.html))
+      prevScene = true
+    }
+  }
+  out.push('\\end{document}')
+  return out.filter(Boolean).join('\n\n')
 }
 
 /* ---------- EPUB 3 (e-book) ---------- */

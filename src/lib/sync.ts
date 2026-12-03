@@ -100,6 +100,8 @@ interface NativeBridge {
   updateCheck?(): Promise<boolean>
   updateInstall?(): Promise<void>
   onUpdate?(cb: (d: unknown) => void): () => void
+  /** Gera o PDF direto (sem janela de impressão), com marcadores e tags de acessibilidade. */
+  printPdf?(html: string, opts: { outline: boolean; tagged: boolean }): Promise<Uint8Array>
 }
 
 declare global {

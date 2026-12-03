@@ -19,6 +19,8 @@ export interface ProjectSettings {
   /** Regras de escrita do autor, enviadas à IA em toda conversa deste livro. */
   aiRules?: string
   aiGenre?: string // convenções do gênero que a IA deve respeitar ao avaliar
+  /** Formato do título dos capítulos na compilação, com marcadores (<$n>, <$R>, <$W>, <$t>). */
+  chapterFormat?: string
 }
 
 export interface Project {

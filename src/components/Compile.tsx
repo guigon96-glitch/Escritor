@@ -2,12 +2,15 @@ import { useState } from 'react'
 import { db, now, updateNode, type BNode } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { childrenOf, download, rootByRole, safeName, wordsOf, fmt } from '../lib/util'
-import { compileDocx, compileEpub, compileHtml, compileText, type CompileItem, type CompileOptions } from '../lib/docx'
+import { compileDocx, compileEpub, compileHtml, compileLatex, compileOpml, compileText, type CompileItem, type CompileOptions } from '../lib/docx'
+import { CHAPTER_FORMATS, formatChapterTitle } from '../lib/placeholders'
 import { FONTS } from './Editor'
 import { ensureSession, uploadBlob } from '../lib/sync'
 import { Modal, toast } from './ui'
 
-type Format = 'docx' | 'epub' | 'pdf' | 'md' | 'txt'
+type Format = 'docx' | 'epub' | 'pdf' | 'html' | 'md' | 'txt' | 'opml' | 'tex'
+const FORMATS: [Format, string][] = [['docx', 'Word (.docx)'], ['epub', 'E-book (.epub)'], ['pdf', 'PDF'], ['html', 'Página web (.html)'], ['md', 'Markdown'], ['txt', 'Texto'], ['opml', 'Esboço (.opml)'], ['tex', 'LaTeX (.tex)']]
+const TEXT_FORMATS: Partial<Record<Format, [string, string]>> = { html: ['.html', 'text/html'], md: ['.md', 'text/markdown'], txt: ['.txt', 'text/plain'], opml: ['.opml', 'text/x-opml'], tex: ['.tex', 'application/x-tex'] }
 
 const stripAnnotations = (html: string) => html.replace(/<mark\b[^>]*>[\s\S]*?<\/mark>/g, '')
 
@@ -23,14 +26,20 @@ export default function Compile({ onClose }: { onClose: () => void }) {
     sceneSeparator: project.settings.sceneSeparator, chapterPageBreak: true, pageNumbers: true
   })
   const [busy, setBusy] = useState(false)
+  const [chapterFormat, setChapterFormat] = useState(project.settings.chapterFormat || '<$t>')
+  const nativePdf = !!window.tinteiroNative?.printPdf
+  const [pdfOutline, setPdfOutline] = useState(true)
+  const [pdfTagged, setPdfTagged] = useState(false)
 
   const collect = (): CompileItem[] => {
     const out: CompileItem[] = []
+    let chapterNo = 0
     const walk = (pid: string, depth: number) => {
       for (const c of childrenOf(nodes, pid)) {
         if (!c.includeInCompile) continue
-        if (c.kind === 'folder') { out.push({ kind: 'chapter', title: c.title, html: '', depth }); walk(c.id, depth + 1) }
-        else if (c.kind === 'text') { out.push({ kind: 'scene', title: c.title, html: stripAnnotations(c.content), depth }); walk(c.id, depth + 1) }
+        // só as pastas do primeiro nível são numeradas (subpastas mantêm o nome)
+        if (c.kind === 'folder') { out.push({ kind: 'chapter', title: depth === 1 ? formatChapterTitle(chapterFormat, ++chapterNo, c.title) : c.title, html: '', depth, synopsis: c.synopsis }); walk(c.id, depth + 1) }
+        else if (c.kind === 'text') { out.push({ kind: 'scene', title: c.title, html: stripAnnotations(c.content), depth, synopsis: c.synopsis }); walk(c.id, depth + 1) }
       }
     }
     walk(ms.id, 1)
@@ -45,6 +54,10 @@ export default function Compile({ onClose }: { onClose: () => void }) {
       let blob: Blob, name: string, mime: string
       if (fmtSel === 'docx') { blob = await compileDocx(items, o); name = base + '.docx'; mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }
       else if (fmtSel === 'epub') { blob = await compileEpub(items, o); name = base + '.epub'; mime = 'application/epub+zip' }
+      else if (fmtSel === 'pdf' && nativePdf) {
+        const bytes = await window.tinteiroNative!.printPdf!(compileHtml(items, o), { outline: pdfOutline, tagged: pdfTagged })
+        blob = new Blob([bytes as BlobPart], { type: 'application/pdf' }); name = base + '.pdf'; mime = 'application/pdf'
+      }
       else if (fmtSel === 'pdf') {
         const html = compileHtml(items, o)
         if (!toDrive) {
@@ -57,7 +70,12 @@ export default function Compile({ onClose }: { onClose: () => void }) {
         }
         blob = new Blob([html], { type: 'text/html' }); name = base + '.html'; mime = 'text/html'
       }
-      else { const md = fmtSel === 'md'; blob = new Blob([compileText(items, o, md)], { type: 'text/plain;charset=utf-8' }); name = base + (md ? '.md' : '.txt'); mime = 'text/plain' }
+      else {
+        const [ext, type] = TEXT_FORMATS[fmtSel]!
+        const text = fmtSel === 'html' ? compileHtml(items, o) : fmtSel === 'opml' ? compileOpml(items, o) : fmtSel === 'tex' ? compileLatex(items, o) : compileText(items, o, fmtSel === 'md')
+        blob = new Blob([text], { type: type + ';charset=utf-8' }); name = base + ext; mime = type
+      }
+      if (chapterFormat !== (project.settings.chapterFormat || '<$t>')) await db.projects.update(project.id, { settings: { ...project.settings, chapterFormat } })
       if (toDrive) {
         if (!(await ensureSession())) { toast('Conecte o Google Drive primeiro (botão de sincronizar)', 'err'); return }
         await uploadBlob(name, blob, mime); toast(`“${name}” enviado para a pasta Tinteiro no Drive`)
@@ -86,8 +104,23 @@ export default function Compile({ onClose }: { onClose: () => void }) {
       <div>
         <h4>Formato</h4>
         <div className="seg">
-          {([['docx', 'Word (.docx)'], ['epub', 'E-book (.epub)'], ['pdf', 'PDF (imprimir)'], ['md', 'Markdown'], ['txt', 'Texto']] as [Format, string][]).filter(([k]) => !(k === 'pdf' && window.tinteiroNative?.platform === 'android')).map(([k, l]) => <button key={k} className={fmtSel === k ? 'on' : ''} onClick={() => setFmt(k)}>{l}</button>)}
+          {FORMATS.filter(([k]) => !(k === 'pdf' && window.tinteiroNative?.platform === 'android')).map(([k, l]) => <button key={k} className={fmtSel === k ? 'on' : ''} onClick={() => setFmt(k)}>{l}</button>)}
         </div>
+        {fmtSel === 'pdf' && (nativePdf ? <>
+          <label className="inline"><input type="checkbox" checked={pdfOutline} onChange={e => setPdfOutline(e.target.checked)} /> Marcadores do PDF pelos capítulos (sumário lateral)</label>
+          <label className="inline"><input type="checkbox" checked={pdfTagged} onChange={e => setPdfTagged(e.target.checked)} /> PDF acessível, com tags (leitores de tela)</label>
+        </> : <p className="muted">O PDF abre a janela de impressão: escolha “Salvar como PDF”.</p>)}
+        {fmtSel === 'opml' && <p className="muted">Exporta só a estrutura (capítulos, cenas e sinopses) para abrir em outros programas de esboço.</p>}
+        {fmtSel === 'tex' && <p className="muted">Gera um .tex (classe book, A5) para compilar com pdfLaTeX ou Overleaf.</p>}
+        <h4>Título dos capítulos</h4>
+        <div className="grid2">
+          <label>Modelo<select value={CHAPTER_FORMATS.some(([f]) => f === chapterFormat) ? chapterFormat : ''} onChange={e => e.target.value && setChapterFormat(e.target.value)}>
+            {CHAPTER_FORMATS.map(([f, l]) => <option key={f} value={f}>{l}</option>)}
+            <option value="">Personalizado…</option>
+          </select></label>
+          <label>Formato<input value={chapterFormat} onChange={e => setChapterFormat(e.target.value)} title="<$n> número · <$R> romano · <$r> romano minúsculo · <$W>/<$w> por extenso · <$t> nome da pasta" /></label>
+        </div>
+        <p className="muted">Marcadores: &lt;$n&gt; 1, 2 · &lt;$R&gt; I, II · &lt;$W&gt; Um, Dois · &lt;$t&gt; nome da pasta. Exemplo: {formatChapterTitle(chapterFormat, 3, 'A partida')}</p>
         <h4>Página</h4>
         <div className="grid2">
           <label>Título<input value={o.title} onChange={e => set('title', e.target.value)} /></label>

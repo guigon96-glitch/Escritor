@@ -47,8 +47,11 @@ Cada envio para a branch `main` gera uma versão `v0.3.N` em Releases, com a lis
 Planejar: linha do tempo (vertical ou horizontal com faixas por personagem/lugar), grade de enredo (linhas narrativas × capítulos),
 estrutura narrativa (Três atos, Save the Cat, Jornada do Herói, Sete pontos) e mapa de relações.
 Analisar: metas/estatísticas e análise de estilo (repetições, frases longas, diálogo, advérbios).
-Manuscrito: cartões, tabela, texto contínuo e quadro por status. Exporta Word, EPUB, PDF, Markdown e texto.
-No editor, nomes de personagens e lugares ficam sublinhados — toque para ver a ficha.
+Manuscrito: cartões, tabela, texto contínuo e quadro por status. Exporta Word, EPUB, PDF, página web (HTML), Markdown, texto,
+esboço OPML e LaTeX. O título dos capítulos aceita marcadores (`Capítulo <$n>`, `<$R>`, `Capítulo <$W>`, `<$t>`).
+No Windows o PDF é gerado direto, com marcadores pelos capítulos e, se quiser, com tags de acessibilidade.
+No editor, nomes de personagens e lugares ficam sublinhados — toque para ver a ficha. O botão 🔊 lê em voz alta a cena
+(ou o trecho selecionado). Na Consulta do Windows, 📥 salva o texto da página aberta em Pesquisa, com o link da fonte.
 
 ## IA local (LM Studio)
 
