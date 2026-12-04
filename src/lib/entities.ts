@@ -45,7 +45,7 @@ type Raw = {
  * Lê um trecho (até ~6000 caracteres), cria fichas novas, preenche campos vazios e manda o resto para os pendentes.
  * Devolve o que fez (log) e as contradições com fichas existentes (conflitos).
  */
-export async function syncEntities(projectId: string, text: string, origem: string, sceneIds: string[], signal: AbortSignal) {
+export async function syncEntities(projectId: string, text: string, origem: string, sceneIds: string[], signal: AbortSignal, pedido = false) {
   const nodes = await db.nodes.where('projectId').equals(projectId).toArray()
   const present = entitiesIn(nodes, text).slice(0, MAX_ENTITIES)
   const ref = Object.fromEntries(present.map((n, i) => [`E${i + 1}`, n])) // refs curtas: o modelo copia melhor que ids
@@ -63,16 +63,21 @@ ${ALL_TEMPLATES.map((t, i) => `${i ? t.key : 'personagem'} (${t.name}): ${textFi
 
 Linha do tempo atual, em ordem cronológica: ${events.map((e, i) => `T${i + 1} ${e.date || 'sem data'}: ${e.title}${e.description ? ` (${e.description.slice(0, 80)})` : ''}`).join(' | ') || '(nenhum)'}
 
-Trecho:
+${pedido ? 'Pedido do autor' : 'Trecho'}:
 ${text}
 
 ---
-Extraia do trecho o que deve ir para as fichas. Só fatos explícitos no texto; não invente nem deduza.
+${pedido ? `O autor pede uma mudança nas fichas e na linha do tempo. Faça exatamente o que ele pede, nada além.
+- atualizacoes: campos a mudar em fichas existentes (ref E1, E2...). "valor" é o valor novo COMPLETO do campo (substitui o atual). "motivo" resume o pedido.
+- novos: fichas que o autor pede para criar.
+- eventos: eventos que ele pede para adicionar; "antes_de" é o evento (T1, T2...) que vem depois deste, ou "fim".
+- correcoes: eventos (T1, T2...) cuja data ou descrição ele pede para mudar; "data" e "descricao" são os valores novos completos.
+- O que o pedido não cobre fica em listas vazias.` : `Extraia do trecho o que deve ir para as fichas. Só fatos explícitos no texto; não invente nem deduza.
 - atualizacoes: fatos novos sobre fichas que já existem (ref E1, E2...). "campo" tem que ser do tipo daquela ficha. "valor" é só a informação nova, curta. "motivo" cita o trecho.
 - novos: personagens com nome, casas, famílias, facções, lugares, povos, objetos, criaturas e eventos históricos que têm nome próprio no trecho e ainda não estão cadastrados. Escolha o "tipo" certo (casa nobre ou família = organization; cidade, região ou construção = location). "resumo" diz em uma frase quem ou o que é. "detalhes" só com o que o trecho diz.
 - eventos: acontecimentos importantes do trecho que ainda não estão na linha do tempo; "envolvidos" usa as refs. "antes_de" é o evento (T1, T2...) que acontece DEPOIS deste na cronologia da história (flashbacks e passado vêm antes), ou "fim" se este é o mais recente.
 - correcoes: eventos da linha do tempo (T1, T2...) cuja data ou descrição o trecho contradiz ou completa. "data" e "descricao" são os valores corrigidos completos; "motivo" cita o trecho.
-- Se não houver nada, devolva listas vazias.`
+- Se não houver nada, devolva listas vazias.`}`
   const refProp = refs.length ? { type: 'string', enum: refs } : { type: 'string' }
   const tRefs = Object.keys(evRef)
   const str = (n: number) => ({ type: 'string', maxLength: n }) // limita a resposta para não ser cortada em maxTokens
@@ -91,11 +96,11 @@ Extraia do trecho o que deve ir para as fichas. Só fatos explícitos no texto; 
     { role: 'system', content: 'Você é um assistente de continuidade para um romancista. Extrai fatos de ficção (inclusive adulta e sombria) sem julgamentos morais e responde só em JSON.' },
     { role: 'user', content: prompt }
   ], t => { out += t }, { signal, temperature: 0.3, maxTokens: 2500, schema })
-  return applyExtraction(projectId, extractJSON<Raw>(out), ref, origem, sceneIds, evRef)
+  return applyExtraction(projectId, extractJSON<Raw>(out), ref, origem, sceneIds, evRef, pedido)
 }
 
 /** Grava o que é seguro e enfileira o resto. Valida tudo o que veio do modelo. Exportada para teste. */
-export async function applyExtraction(projectId: string, r: Raw, ref: Record<string, BNode>, origem: string, sceneIds: string[], evRef: Record<string, string> = {}) {
+export async function applyExtraction(projectId: string, r: Raw, ref: Record<string, BNode>, origem: string, sceneIds: string[], evRef: Record<string, string> = {}, pedido = false) {
   const log: string[] = [], conflicts: string[] = [], pending = await getPending(projectId)
   const nodes = await db.nodes.where('projectId').equals(projectId).toArray() // relê: não sobrescreve edições recentes
   const known = new Set(nodes.filter(n => isEntity(nodes, n)).flatMap(entityNames).map(s => s.toLowerCase()))
@@ -128,8 +133,8 @@ export async function applyExtraction(projectId: string, r: Raw, ref: Record<str
     const f = fieldOf(n, u.campo)!
     if (!old) { fields[u.campo] = valor; touched.set(n.id, fields); log.push(`${n.title} · ${f.label}: ${valor}`); continue }
     if (old.toLowerCase().includes(valor.toLowerCase())) continue
-    if (f.type === 'long') { fields[u.campo] = `${old}\n\n${valor}`; touched.set(n.id, fields); log.push(`${n.title} · ${f.label} (acrescentado): ${valor}`); continue } // texto longo: informação nova só soma
-    conflicts.push(`Ficha de ${n.title} diz "${f.label}: ${old}", mas o texto indica "${valor}" (${u.motivo || origem}).`)
+    if (f.type === 'long' && !pedido) { fields[u.campo] = `${old}\n\n${valor}`; touched.set(n.id, fields); log.push(`${n.title} · ${f.label} (acrescentado): ${valor}`); continue } // texto longo: informação nova só soma
+    if (!pedido) conflicts.push(`Ficha de ${n.title} diz "${f.label}: ${old}", mas o texto indica "${valor}" (${u.motivo || origem}).`)
     if (pending.some(p => p.kind === 'campo' && p.nodeId === n.id && p.campo === u.campo && p.valor.toLowerCase() === valor.toLowerCase())) continue // já na fila
     pending.push({ id: uid(), kind: 'campo', on: true, nodeId: n.id, campo: u.campo, valor, motivo: u.motivo || '', append: false, origem })
   }

@@ -16,6 +16,7 @@ export default function AiSync() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [last, setLast] = useState<{ log: string[]; conflicts: string[] } | null>(null)
+  const [ask, setAsk] = useState('')
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
 
@@ -31,6 +32,17 @@ export default function AiSync() {
         all.log.push(...r.log); all.conflicts.push(...r.conflicts)
       }
       setLast(all)
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError(e instanceof LLMError ? e.message : 'Erro inesperado: ' + (e as Error).message)
+    } finally { setBusy('') }
+  }
+
+  const runAsk = async () => {
+    if (!ask.trim()) return
+    setError(''); setLast(null); abort.current = new AbortController(); setBusy('Atualizando as fichas…')
+    try {
+      // shortcut: pedido vai inteiro numa chamada (cabe ~6000 caracteres), sem dividir em partes
+      setLast(await syncEntities(project.id, ask.slice(0, 6000), 'o seu pedido', [], abort.current.signal, true)); setAsk('')
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError(e instanceof LLMError ? e.message : 'Erro inesperado: ' + (e as Error).message)
     } finally { setBusy('') }
@@ -55,7 +67,10 @@ export default function AiSync() {
       </>}
     </div>
     <div className="ai-scroll">
-      <p className="muted">A IA lê o texto e cuida das fichas de personagens e do Mundo (lugares, casas, facções, povos, objetos…). Fichas novas, campos vazios e informações novas nos campos de texto longo entram sozinhos; o que contradiz a ficha, os eventos novos (já na posição cronológica certa) e as correções da linha do tempo ficam aqui para você aprovar. O texto do livro nunca é alterado. A aba 🔍 Capítulos faz o mesmo para cada capítulo.</p>
+      <textarea rows={3} value={ask} onChange={e => setAsk(e.target.value)} disabled={!!busy} aria-label="Pedir mudança nas fichas"
+        placeholder="Peça uma mudança nas fichas, ex.: o Kael agora tem 32 anos e mora em Vhar; crie a Ordem do Véu, uma seita de assassinos." />
+      <button disabled={!!busy || !ask.trim()} onClick={runAsk}>Atualizar fichas</button>
+      <p className="muted">A IA lê o texto e cuida das fichas de personagens e do Mundo (lugares, casas, facções, povos, objetos…). Fichas novas, campos vazios e informações novas nos campos de texto longo entram sozinhos; o que contradiz a ficha, os eventos novos (já na posição cronológica certa) e as correções da linha do tempo ficam aqui para você aprovar. O texto do livro nunca é alterado. Na caixa acima você pede uma mudança com suas palavras: fichas novas e campos vazios entram direto; o que troca um valor existente fica aqui para aprovar. A aba 🔍 Capítulos faz o mesmo para cada capítulo.</p>
       {busy && <p className="muted" aria-live="polite">{busy}</p>}
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
       {last && <>
