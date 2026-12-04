@@ -185,3 +185,62 @@ export async function applyPending(projectId: string) {
   await setPending(projectId, all.filter(p => !p.on))
   return { fieldsN, eventsN }
 }
+
+/** Alterações coladas do Claude (projeto no claude.ai que lê o .json do Drive). */
+export type ClaudePatch = {
+  tinteiro: 'alteracoes'
+  fichas?: { id?: string; tipo?: string; titulo?: string; apelidos?: string; notas?: string; campos?: Record<string, string> }[]
+  eventos?: { id?: string; titulo?: string; data?: string; descricao?: string; apagar?: boolean }[]
+}
+export const isClaudePatch = (v: unknown): v is ClaudePatch => !!v && typeof v === 'object' && (v as ClaudePatch).tinteiro === 'alteracoes'
+
+/** Aplica um ClaudePatch. Valida tudo (veio de texto colado) e devolve o que fez e o que ignorou. */
+export async function applyClaudePatch(projectId: string, p: ClaudePatch) {
+  const log: string[] = [], skipped: string[] = [], t = now()
+  const s = (v: unknown) => typeof v === 'string' ? v.trim() : undefined
+  const nodes = await db.nodes.where('projectId').equals(projectId).toArray()
+  const ents = nodes.filter(n => isEntity(nodes, n))
+  const byName = (name: string) => ents.find(n => entityNames(n).some(x => x.toLowerCase() === name.toLowerCase()))
+  for (const f of Array.isArray(p.fichas) ? p.fichas : []) {
+    const titulo = s(f?.titulo), campos = f?.campos && typeof f.campos === 'object' ? f.campos : {}
+    const n = (f?.id && ents.find(x => x.id === f.id)) || (titulo && byName(titulo)) // sem id: pelo nome, para não duplicar
+    if (n) {
+      const keys = new Set(templateOf(n).sections.flatMap(x => x.fields).map(x => x.key))
+      const fields = { ...n.fields }
+      for (const [k, v] of Object.entries(campos)) if (keys.has(k) && typeof v === 'string') fields[k] = v.trim(); else skipped.push(`${n.title}: campo "${k}" não existe nessa ficha`)
+      const patch: Partial<BNode> = { fields, updatedAt: t }
+      if (titulo && f.id) patch.title = titulo
+      if (s(f.apelidos) !== undefined) patch.aliases = s(f.apelidos)!
+      if (s(f.notas) !== undefined) patch.notes = s(f.notas)!
+      await db.nodes.update(n.id, patch)
+      log.push(`Ficha alterada: ${patch.title || n.title}`)
+      continue
+    }
+    if (f?.id) { skipped.push(`Ficha com id ${f.id} não encontrada`); continue }
+    const tipo = s(f?.tipo) || ''
+    if (!titulo || !(TYPES as readonly string[]).includes(tipo)) { skipped.push(`Ficha nova sem título ou com tipo inválido: ${titulo || '?'} (${tipo || 'sem tipo'})`); continue }
+    const isChar = tipo === 'personagem', parent = rootByRole(nodes, isChar ? 'characters' : 'world')
+    if (!parent) { skipped.push(`${titulo}: o livro não tem pasta de ${isChar ? 'Personagens' : 'Mundo'}`); continue }
+    const keys = new Set((isChar ? CHARACTER_TEMPLATE : templateFor(tipo)!).sections.flatMap(x => x.fields).map(x => x.key))
+    const fields = Object.fromEntries(Object.entries(campos).filter(([k, v]) => keys.has(k) && typeof v === 'string').map(([k, v]) => [k, (v as string).trim()]))
+    for (const k of Object.keys(campos)) if (!keys.has(k)) skipped.push(`${titulo}: campo "${k}" não existe nessa ficha`)
+    await db.nodes.add(blankNode({ projectId, kind: isChar ? 'character' : 'world', parentId: parent.id, title: titulo, template: isChar ? '' : tipo, fields, aliases: s(f.apelidos) || '', notes: s(f.notas) || 'Criada pelo Claude.' }))
+    log.push(`Nova ficha: ${titulo} (${typeName(tipo)})`)
+  }
+  const evs = await db.events.where('projectId').equals(projectId).sortBy('sortKey')
+  let last = evs.at(-1)?.sortKey ?? 0
+  for (const e of Array.isArray(p.eventos) ? p.eventos : []) {
+    const titulo = s(e?.titulo), data = s(e?.data), descricao = s(e?.descricao)
+    if (e?.id) {
+      const old = evs.find(x => x.id === e.id)
+      if (!old) { skipped.push(`Evento com id ${e.id} não encontrado`); continue }
+      await db.events.update(old.id, e.apagar ? { deleted: true, updatedAt: t } : { ...(titulo && { title: titulo }), ...(data !== undefined && { date: data }), ...(descricao !== undefined && { description: descricao }), updatedAt: t })
+      log.push(`${e.apagar ? 'Evento apagado' : 'Evento alterado'}: ${titulo || old.title}`)
+    } else if (titulo) {
+      await db.events.add({ id: uid(), projectId, title: titulo, date: data || '', sortKey: last += 10, description: descricao || '', color: '#2980b9', nodeIds: [], characterIds: [], locationIds: [], updatedAt: t })
+      log.push(`Novo evento: ${titulo}`)
+    }
+  }
+  if (log.length) await db.projects.update(projectId, { updatedAt: t })
+  return { log, conflicts: skipped }
+}

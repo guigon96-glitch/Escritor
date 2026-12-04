@@ -4,7 +4,7 @@ import { db } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { LLMError } from '../lib/llm'
 import { chunks } from '../lib/prose'
-import { applyPending, fieldOf, pendingKey, setPending, syncEntities, type Pending } from '../lib/entities'
+import { applyClaudePatch, applyPending, fieldOf, isClaudePatch, pendingKey, setPending, syncEntities, type Pending } from '../lib/entities'
 import { readEditor } from './AiWriter'
 import { toast } from './ui'
 
@@ -39,6 +39,9 @@ export default function AiSync() {
 
   const runAsk = async () => {
     if (!ask.trim()) return
+    let patch: unknown = null
+    if (ask.includes('"tinteiro"')) try { patch = JSON.parse(ask.slice(ask.indexOf('{'), ask.lastIndexOf('}') + 1)) } catch { setError('O bloco colado do Claude não é um JSON válido. Copie de novo o bloco inteiro.'); return }
+    if (isClaudePatch(patch)) { setError(''); setLast(await applyClaudePatch(project.id, patch)); setAsk(''); return }
     setError(''); setLast(null); abort.current = new AbortController(); setBusy('Atualizando as fichas…')
     try {
       // shortcut: pedido vai inteiro numa chamada (cabe ~6000 caracteres), sem dividir em partes
@@ -68,16 +71,16 @@ export default function AiSync() {
     </div>
     <div className="ai-scroll">
       <textarea rows={3} value={ask} onChange={e => setAsk(e.target.value)} disabled={!!busy} aria-label="Pedir mudança nas fichas"
-        placeholder="Peça uma mudança nas fichas, ex.: o Kael agora tem 32 anos e mora em Vhar; crie a Ordem do Véu, uma seita de assassinos." />
+        placeholder="Cole aqui o bloco de alterações do Claude, ou peça uma mudança, ex.: o Kael agora tem 32 anos e mora em Vhar; crie a Ordem do Véu, uma seita de assassinos." />
       <button disabled={!!busy || !ask.trim()} onClick={runAsk}>Atualizar fichas</button>
-      <p className="muted">A IA lê o texto e cuida das fichas de personagens e do Mundo (lugares, casas, facções, povos, objetos…). Fichas novas, campos vazios e informações novas nos campos de texto longo entram sozinhos; o que contradiz a ficha, os eventos novos (já na posição cronológica certa) e as correções da linha do tempo ficam aqui para você aprovar. O texto do livro nunca é alterado. Na caixa acima você pede uma mudança com suas palavras: fichas novas e campos vazios entram direto; o que troca um valor existente fica aqui para aprovar. A aba 🔍 Capítulos faz o mesmo para cada capítulo.</p>
+      <p className="muted">A IA lê o texto e cuida das fichas de personagens e do Mundo (lugares, casas, facções, povos, objetos…). Fichas novas, campos vazios e informações novas nos campos de texto longo entram sozinhos; o que contradiz a ficha, os eventos novos (já na posição cronológica certa) e as correções da linha do tempo ficam aqui para você aprovar. O texto do livro nunca é alterado. Na caixa acima você cola o bloco de alterações que o Claude te deu (aplica na hora e sincroniza com o Drive) ou pede uma mudança com suas palavras: fichas novas e campos vazios entram direto; o que troca um valor existente fica aqui para aprovar. A aba 🔍 Capítulos faz o mesmo para cada capítulo.</p>
       {busy && <p className="muted" aria-live="polite">{busy}</p>}
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
       {last && <>
         <h4>Feito agora</h4>
         {last.log.length === 0 && <p className="muted">Nenhuma ficha nova nem campo vazio para preencher.</p>}
         <ul>{last.log.map((l, i) => <li key={i}>{l}</li>)}</ul>
-        {last.conflicts.length > 0 && <><h4 style={{ color: 'var(--danger)' }}>Contradições com as fichas</h4><ul>{last.conflicts.map((l, i) => <li key={i}>{l}</li>)}</ul></>}
+        {last.conflicts.length > 0 && <><h4 style={{ color: 'var(--danger)' }}>Atenção</h4><ul>{last.conflicts.map((l, i) => <li key={i}>{l}</li>)}</ul></>}
       </>}
 
       <h4>Para revisar ({pending.length})</h4>
