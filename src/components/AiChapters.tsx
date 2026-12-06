@@ -91,6 +91,7 @@ export default function AiChapters() {
     const prev = zero ? undefined : byCh.get(ch.id) // zero: análise pura, sem histórico (só substitui a antiga ao terminar)
     const prevNota = (k: Crit, i: number) => { const n = prev!.notas[k], ps = (n.partes || []).filter(x => typeof x === 'number' && !isNaN(x)); return typeof n.partes?.[i] !== 'number' || isNaN(n.partes[i]) ? undefined : Math.min(10, n.partes[i] + n.nota - avg(ps)) } // inclui o que subiu por justificativa
     const problemas: Problem[] = [], log: string[] = []
+    const norm = (t = '') => t.toLowerCase().replace(/\s+/g, ' ').trim()
     // problemas anteriores (sem os conflitos de ficha, que syncEntities refaz); antigos sem "parte" vão pela parte onde está o trecho
     const prevProbs = (prev?.problemas || []).filter(p => p.parte !== undefined || p.trecho?.trim()).map(p => ({ ...p, parte: p.parte ?? Math.max(0, parts.findIndex(x => x.includes(p.trecho))) }))
     let fatos: string[] = []
@@ -159,12 +160,14 @@ Em "fatos", liste fatos concretos desta parte que precisam ficar coerentes depoi
         }
       }
       const resolvidosP = new Set(r.problemasResolvidos || [])
-      problemas.push(...aceitos, ...abertos.filter((_, j) => !resolvidosP.has(j + 1)), ...(r.problemas || []).filter(p => p.problema?.trim()).slice(0, rev ? 2 : 6).map(p => ({ ...p, parte: i })))
+      // o modelo às vezes devolve como "novo" um problema já listado: descarta se o trecho ou o texto já existe
+      const visto = new Set([...aceitos, ...abertos].flatMap(p => [norm(p.trecho), norm(p.problema)]).filter(Boolean))
+      problemas.push(...aceitos, ...abertos.filter((_, j) => !resolvidosP.has(j + 1)), ...(r.problemas || []).filter(p => p.problema?.trim() && !visto.has(norm(p.trecho)) && !visto.has(norm(p.problema))).slice(0, rev ? 2 : 6).map(p => ({ ...p, parte: i })))
       fatos = [...fatos, ...(r.fatos || [])].join('\n').slice(-FACTS_CHARS).split('\n').filter(Boolean)
       setBusy(`Capítulo ${n} de ${of} ("${ch.title}"), parte ${i + 1} de ${parts.length}: atualizando fichas…`)
       const s = await syncEntities(project.id, parts[i], `o capítulo "${ch.title}"`, sceneIds, signal)
       log.push(...s.log)
-      problemas.unshift(...s.conflicts.map(c => ({ tipo: 'inconsistência', trecho: '', problema: c, sugestao: 'Corrija o texto ou atualize a ficha (aba 🔄 Fichas).' })))
+      problemas.unshift(...s.conflicts.filter(c => !problemas.some(p => p.problema === c)).map(c => ({ tipo: 'inconsistência', trecho: '', problema: c, sugestao: 'Corrija o texto ou atualize a ficha (aba 🔄 Fichas).' })))
     }
     const just = new Map((prev?.metrics || []).map(m => [m.key, m.justificativa]))
     const a: ChapterAnalysis = { at: Date.now(), hash: hash(text), words, metrics: metrics.map(m => just.get(m.key)?.trim() ? { ...m, justificativa: just.get(m.key) } : m), problemas, fichas: log, notas: Object.fromEntries(KEYS.map(k => [k, { nota: avg(notas[k].notas.filter(x => !isNaN(x))), motivos: notas[k].motivos, partes: notas[k].notas, itens: notas[k].itens }])) as ChapterAnalysis['notas'] }
