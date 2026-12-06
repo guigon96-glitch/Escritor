@@ -94,6 +94,7 @@ export default function AiChapters() {
     const norm = (t = '') => t.toLowerCase().replace(/\s+/g, ' ').trim()
     // problemas anteriores (sem os conflitos de ficha, que syncEntities refaz); antigos sem "parte" vão pela parte onde está o trecho
     const prevProbs = (prev?.problemas || []).filter(p => p.parte !== undefined || p.trecho?.trim()).map(p => ({ ...p, parte: p.parte ?? Math.max(0, parts.findIndex(x => x.includes(p.trecho))) }))
+      .filter((p, j, all) => all.findIndex(q => norm(q.trecho) === norm(p.trecho) && norm(q.problema) === norm(p.problema)) === j) // limpa duplicatas já salvas
     let fatos: string[] = []
     // maxLength limita cada texto: sem isso a resposta passa de maxTokens, é cortada e vira JSON inválido
     const str = (n: number) => ({ type: 'string', maxLength: n })
