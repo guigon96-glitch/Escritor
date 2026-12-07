@@ -298,18 +298,18 @@ export async function syncProject(projectId: string): Promise<SyncResult> {
   fileId = await uploadJson(meta, bundle, fileId)
   await db.projects.update(projectId, { driveFileId: fileId, lastSync: now() })
 
-  // cópia em texto limpo para o Claude (ou qualquer leitor) entender o livro
-  const ck = `claudeFile:${projectId}`
-  const claudeId = (await db.kv.get(ck))?.value as string | undefined
-  const md = bundleToMarkdown(bundle)
-  const cmeta: Record<string, unknown> = { name: `${bundle.project.title} — para leitura.md`, appProperties: { tinteiroText: '1', projectId } }
-  try {
-    if (!claudeId) cmeta.parents = [folder]
-    await db.kv.put({ key: ck, value: await uploadJson(cmeta, md, claudeId, 'text/markdown') })
-  } catch (e: any) {
-    if (!claudeId || !String(e.message).includes('404')) throw e
-    await db.kv.put({ key: ck, value: await uploadJson({ ...cmeta, parents: [folder] }, md, undefined, 'text/markdown') })
+  // cópias em texto limpo: .md para o Claude; um Google Doc por parte para o NotebookLM (que só lê e ressincroniza Docs do Drive)
+  const putText = async (tag: string, cmeta: Record<string, unknown>, md: string) => {
+    // cada aparelho criava o seu: fica o mais antigo (o mesmo em todos) e as cópias repetidas são apagadas
+    const q = encodeURIComponent(`'${folder}' in parents and trashed=false and appProperties has { key='${tag}' and value='1' } and appProperties has { key='projectId' and value='${projectId}' }`)
+    const [keep, ...dups] = ((await api(`/files?q=${q}&fields=files(id)&orderBy=createdTime`)).files || []) as { id: string }[]
+    for (const f of dups) await api(`/files/${f.id}`, { method: 'DELETE' })
+    const meta = { ...cmeta, appProperties: { [tag]: '1', projectId } }
+    await uploadJson(keep ? { ...meta, mimeType: undefined } : { ...meta, parents: [folder] }, md, keep?.id, 'text/markdown')
   }
+  await putText('tinteiroText', { name: `${bundle.project.title} — para leitura.md` }, bundleToMarkdown(bundle))
+  const docs: [MdPart, string][] = [['manuscrito', 'Capítulos'], ['personagens', 'Personagens'], ['mundo', 'Mundo e locais'], ['cronologia', 'Linha do tempo e relações'], ['notas', 'Anotações e pesquisa']]
+  for (const [part, nome] of docs) await putText(`tinteiroDoc_${part}`, { name: `${bundle.project.title} — ${nome}`, mimeType: 'application/vnd.google-apps.document' }, bundleToMarkdown(bundle, part))
 
   let backup = false
   const key = `backup:${projectId}`
@@ -349,12 +349,14 @@ export async function uploadBlob(name: string, blob: Blob, mime: string): Promis
 }
 
 /** Livro inteiro em Markdown legível: manuscrito, fichas, mundo, linha do tempo e anotações. */
-export function bundleToMarkdown(b: Bundle): string {
+export type MdPart = 'manuscrito' | 'personagens' | 'mundo' | 'cronologia' | 'notas'
+export function bundleToMarkdown(b: Bundle, only?: MdPart): string {
+  const want = (p: MdPart) => !only || only === p
   const live = b.nodes.filter(n => !n.deleted)
   const kids = (id: string) => live.filter(n => n.parentId === id).sort((x, y) => x.order - y.order)
   const byId = new Map(live.map(n => [n.id, n]))
   const root = (role: string) => live.find(n => n.kind === 'root' && n.role === role)
-  const out: string[] = [`# ${b.project.title}`, `Exportado pelo Tinteiro em ${new Date().toLocaleString('pt-BR')}. Estrutura: Manuscrito (capítulos e cenas, com metadados), Personagens, Mundo, Linha do tempo, Pesquisa e Anotações.`]
+  const out: string[] = [`# ${b.project.title}`, `Exportado pelo Tinteiro em ${new Date().toLocaleString('pt-BR')}. ${only ? 'Este arquivo é uma das partes do livro; as outras estão em arquivos separados com o mesmo título.' : 'Estrutura: Manuscrito (capítulos e cenas, com metadados), Personagens, Mundo, Linha do tempo, Pesquisa e Anotações.'}`]
   const sheet = (n: BNode) => {
     const t = templateFor(n.template || (n.kind === 'character' ? 'character' : 'lore'))
     const label = (k: string) => t?.sections.flatMap(s => s.fields).find(f => f.key === k)?.label || k
@@ -371,27 +373,28 @@ export function bundleToMarkdown(b: Bundle): string {
       else if (mode === 'ms') {
         const meta = [n.pov && `POV: ${byId.get(n.pov)?.title}`, n.status && `Status: ${n.status}`, n.storyDate && `Momento: ${n.storyDate}`,
           n.characterIds?.length && `Personagens: ${n.characterIds.map(i => byId.get(i)?.title).filter(Boolean).join(', ')}`,
-          n.locationIds?.length && `Lugares: ${n.locationIds.map(i => byId.get(i)?.title).filter(Boolean).join(', ')}`].filter(Boolean).join(' · ')
+          n.locationIds?.length && `Lugares: ${n.locationIds.map(i => byId.get(i)?.title).filter(Boolean).join(', ')}`,
+          n.threadIds?.length && `Tramas: ${n.threadIds.map(i => b.project.threads?.find(t => t.id === i)?.name).filter(Boolean).join(', ')}`].filter(Boolean).join(' · ')
         out.push(`${h} Cena: ${n.title}`, meta ? `_${meta}_` : '', n.synopsis ? `*Sinopse:* ${n.synopsis}` : '', n.notes ? `*Notas do autor:* ${n.notes}` : '', htmlToText(n.content))
       } else if (n.kind === 'folder') out.push(`${h} ${n.title}`)
+      else if (mode === 'codex' && n.kind === 'map') out.push(`${h} Mapa: ${n.title}`, (n.pins || []).map(p => `- ${p.label || byId.get(p.nodeId || '')?.title || 'Marcador'}${p.nodeId && p.label && byId.get(p.nodeId) ? ` (${byId.get(p.nodeId)!.title})` : ''}`).join('\n'))
       else if (mode === 'codex') out.push(`${h} ${n.title}`, sheet(n))
       else out.push(`${h} ${n.title}`, htmlToText(n.content))
       walk(n.id, depth + 1, mode)
     }
   }
   const sec = (role: string, title: string, mode: 'ms' | 'codex' | 'docs') => { const r = root(role); if (r) { out.push(`\n# ${title}`); walk(r.id, 2, mode) } }
-  sec('manuscript', 'Manuscrito', 'ms')
-  sec('characters', 'Personagens', 'codex')
-  sec('world', 'Mundo', 'codex')
-  if (b.events.some(e => !e.deleted)) {
+  if (want('manuscrito')) sec('manuscript', 'Manuscrito', 'ms')
+  if (want('personagens')) sec('characters', 'Personagens', 'codex')
+  if (want('mundo')) sec('world', 'Mundo', 'codex')
+  if (want('cronologia') && b.events.some(e => !e.deleted)) {
     out.push('\n# Linha do tempo')
     b.events.filter(e => !e.deleted).sort((x, y) => x.sortKey - y.sortKey).forEach(e => out.push(`- **${e.date || 'sem data'} — ${e.title}:** ${e.description}`))
   }
-  if (b.relationships.some(r => !r.deleted)) {
+  if (want('cronologia') && b.relationships.some(r => !r.deleted)) {
     out.push('\n# Relações')
     b.relationships.filter(r => !r.deleted).forEach(r => out.push(`- ${byId.get(r.from)?.title} → ${byId.get(r.to)?.title}: ${r.type}${r.description ? ` (${r.description})` : ''}`))
   }
-  sec('notes', 'Anotações', 'docs')
-  sec('research', 'Pesquisa', 'docs')
+  if (want('notas')) { sec('notes', 'Anotações', 'docs'); sec('research', 'Pesquisa', 'docs') }
   return out.filter(l => l !== '').join('\n\n')
 }
