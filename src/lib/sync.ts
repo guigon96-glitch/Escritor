@@ -298,18 +298,18 @@ export async function syncProject(projectId: string): Promise<SyncResult> {
   fileId = await uploadJson(meta, bundle, fileId)
   await db.projects.update(projectId, { driveFileId: fileId, lastSync: now() })
 
-  // cópia em texto limpo para o Claude (ou qualquer leitor) entender o livro
-  const ck = `claudeFile:${projectId}`
-  const claudeId = (await db.kv.get(ck))?.value as string | undefined
+  // cópias em texto limpo: .md para o Claude; Google Doc para o NotebookLM (que só lê e ressincroniza Docs do Drive)
   const md = bundleToMarkdown(bundle)
-  const cmeta: Record<string, unknown> = { name: `${bundle.project.title} — para leitura.md`, appProperties: { tinteiroText: '1', projectId } }
-  try {
-    if (!claudeId) cmeta.parents = [folder]
-    await db.kv.put({ key: ck, value: await uploadJson(cmeta, md, claudeId, 'text/markdown') })
-  } catch (e: any) {
-    if (!claudeId || !String(e.message).includes('404')) throw e
-    await db.kv.put({ key: ck, value: await uploadJson({ ...cmeta, parents: [folder] }, md, undefined, 'text/markdown') })
+  const putText = async (tag: string, cmeta: Record<string, unknown>) => {
+    // cada aparelho criava o seu: fica o mais antigo (o mesmo em todos) e as cópias repetidas são apagadas
+    const q = encodeURIComponent(`'${folder}' in parents and trashed=false and appProperties has { key='${tag}' and value='1' } and appProperties has { key='projectId' and value='${projectId}' }`)
+    const [keep, ...dups] = ((await api(`/files?q=${q}&fields=files(id)&orderBy=createdTime`)).files || []) as { id: string }[]
+    for (const f of dups) await api(`/files/${f.id}`, { method: 'DELETE' })
+    const meta = { ...cmeta, appProperties: { [tag]: '1', projectId } }
+    await uploadJson(keep ? { ...meta, mimeType: undefined } : { ...meta, parents: [folder] }, md, keep?.id, 'text/markdown')
   }
+  await putText('tinteiroText', { name: `${bundle.project.title} — para leitura.md` })
+  await putText('tinteiroDoc', { name: `${bundle.project.title} — NotebookLM`, mimeType: 'application/vnd.google-apps.document' })
 
   let backup = false
   const key = `backup:${projectId}`
