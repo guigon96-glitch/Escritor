@@ -298,9 +298,8 @@ export async function syncProject(projectId: string): Promise<SyncResult> {
   fileId = await uploadJson(meta, bundle, fileId)
   await db.projects.update(projectId, { driveFileId: fileId, lastSync: now() })
 
-  // cópias em texto limpo: .md para o Claude; Google Doc para o NotebookLM (que só lê e ressincroniza Docs do Drive)
-  const md = bundleToMarkdown(bundle)
-  const putText = async (tag: string, cmeta: Record<string, unknown>) => {
+  // cópias em texto limpo: .md para o Claude; um Google Doc por parte para o NotebookLM (que só lê e ressincroniza Docs do Drive)
+  const putText = async (tag: string, cmeta: Record<string, unknown>, md: string) => {
     // cada aparelho criava o seu: fica o mais antigo (o mesmo em todos) e as cópias repetidas são apagadas
     const q = encodeURIComponent(`'${folder}' in parents and trashed=false and appProperties has { key='${tag}' and value='1' } and appProperties has { key='projectId' and value='${projectId}' }`)
     const [keep, ...dups] = ((await api(`/files?q=${q}&fields=files(id)&orderBy=createdTime`)).files || []) as { id: string }[]
@@ -308,8 +307,9 @@ export async function syncProject(projectId: string): Promise<SyncResult> {
     const meta = { ...cmeta, appProperties: { [tag]: '1', projectId } }
     await uploadJson(keep ? { ...meta, mimeType: undefined } : { ...meta, parents: [folder] }, md, keep?.id, 'text/markdown')
   }
-  await putText('tinteiroText', { name: `${bundle.project.title} — para leitura.md` })
-  await putText('tinteiroDoc', { name: `${bundle.project.title} — NotebookLM`, mimeType: 'application/vnd.google-apps.document' })
+  await putText('tinteiroText', { name: `${bundle.project.title} — para leitura.md` }, bundleToMarkdown(bundle))
+  const docs: [MdPart, string][] = [['manuscrito', 'Capítulos'], ['personagens', 'Personagens'], ['mundo', 'Mundo e locais'], ['cronologia', 'Linha do tempo e relações'], ['notas', 'Anotações e pesquisa']]
+  for (const [part, nome] of docs) await putText(`tinteiroDoc_${part}`, { name: `${bundle.project.title} — ${nome}`, mimeType: 'application/vnd.google-apps.document' }, bundleToMarkdown(bundle, part))
 
   let backup = false
   const key = `backup:${projectId}`
@@ -349,12 +349,14 @@ export async function uploadBlob(name: string, blob: Blob, mime: string): Promis
 }
 
 /** Livro inteiro em Markdown legível: manuscrito, fichas, mundo, linha do tempo e anotações. */
-export function bundleToMarkdown(b: Bundle): string {
+export type MdPart = 'manuscrito' | 'personagens' | 'mundo' | 'cronologia' | 'notas'
+export function bundleToMarkdown(b: Bundle, only?: MdPart): string {
+  const want = (p: MdPart) => !only || only === p
   const live = b.nodes.filter(n => !n.deleted)
   const kids = (id: string) => live.filter(n => n.parentId === id).sort((x, y) => x.order - y.order)
   const byId = new Map(live.map(n => [n.id, n]))
   const root = (role: string) => live.find(n => n.kind === 'root' && n.role === role)
-  const out: string[] = [`# ${b.project.title}`, `Exportado pelo Tinteiro em ${new Date().toLocaleString('pt-BR')}. Estrutura: Manuscrito (capítulos e cenas, com metadados), Personagens, Mundo, Linha do tempo, Pesquisa e Anotações.`]
+  const out: string[] = [`# ${b.project.title}`, `Exportado pelo Tinteiro em ${new Date().toLocaleString('pt-BR')}. ${only ? 'Este arquivo é uma das partes do livro; as outras estão em arquivos separados com o mesmo título.' : 'Estrutura: Manuscrito (capítulos e cenas, com metadados), Personagens, Mundo, Linha do tempo, Pesquisa e Anotações.'}`]
   const sheet = (n: BNode) => {
     const t = templateFor(n.template || (n.kind === 'character' ? 'character' : 'lore'))
     const label = (k: string) => t?.sections.flatMap(s => s.fields).find(f => f.key === k)?.label || k
@@ -382,18 +384,17 @@ export function bundleToMarkdown(b: Bundle): string {
     }
   }
   const sec = (role: string, title: string, mode: 'ms' | 'codex' | 'docs') => { const r = root(role); if (r) { out.push(`\n# ${title}`); walk(r.id, 2, mode) } }
-  sec('manuscript', 'Manuscrito', 'ms')
-  sec('characters', 'Personagens', 'codex')
-  sec('world', 'Mundo', 'codex')
-  if (b.events.some(e => !e.deleted)) {
+  if (want('manuscrito')) sec('manuscript', 'Manuscrito', 'ms')
+  if (want('personagens')) sec('characters', 'Personagens', 'codex')
+  if (want('mundo')) sec('world', 'Mundo', 'codex')
+  if (want('cronologia') && b.events.some(e => !e.deleted)) {
     out.push('\n# Linha do tempo')
     b.events.filter(e => !e.deleted).sort((x, y) => x.sortKey - y.sortKey).forEach(e => out.push(`- **${e.date || 'sem data'} — ${e.title}:** ${e.description}`))
   }
-  if (b.relationships.some(r => !r.deleted)) {
+  if (want('cronologia') && b.relationships.some(r => !r.deleted)) {
     out.push('\n# Relações')
     b.relationships.filter(r => !r.deleted).forEach(r => out.push(`- ${byId.get(r.from)?.title} → ${byId.get(r.to)?.title}: ${r.type}${r.description ? ` (${r.description})` : ''}`))
   }
-  sec('notes', 'Anotações', 'docs')
-  sec('research', 'Pesquisa', 'docs')
+  if (want('notas')) { sec('notes', 'Anotações', 'docs'); sec('research', 'Pesquisa', 'docs') }
   return out.filter(l => l !== '').join('\n\n')
 }
