@@ -371,9 +371,11 @@ export function bundleToMarkdown(b: Bundle): string {
       else if (mode === 'ms') {
         const meta = [n.pov && `POV: ${byId.get(n.pov)?.title}`, n.status && `Status: ${n.status}`, n.storyDate && `Momento: ${n.storyDate}`,
           n.characterIds?.length && `Personagens: ${n.characterIds.map(i => byId.get(i)?.title).filter(Boolean).join(', ')}`,
-          n.locationIds?.length && `Lugares: ${n.locationIds.map(i => byId.get(i)?.title).filter(Boolean).join(', ')}`].filter(Boolean).join(' · ')
+          n.locationIds?.length && `Lugares: ${n.locationIds.map(i => byId.get(i)?.title).filter(Boolean).join(', ')}`,
+          n.threadIds?.length && `Tramas: ${n.threadIds.map(i => b.project.threads?.find(t => t.id === i)?.name).filter(Boolean).join(', ')}`].filter(Boolean).join(' · ')
         out.push(`${h} Cena: ${n.title}`, meta ? `_${meta}_` : '', n.synopsis ? `*Sinopse:* ${n.synopsis}` : '', n.notes ? `*Notas do autor:* ${n.notes}` : '', htmlToText(n.content))
       } else if (n.kind === 'folder') out.push(`${h} ${n.title}`)
+      else if (mode === 'codex' && n.kind === 'map') out.push(`${h} Mapa: ${n.title}`, (n.pins || []).map(p => `- ${p.label || byId.get(p.nodeId || '')?.title || 'Marcador'}${p.nodeId && p.label && byId.get(p.nodeId) ? ` (${byId.get(p.nodeId)!.title})` : ''}`).join('\n'))
       else if (mode === 'codex') out.push(`${h} ${n.title}`, sheet(n))
       else out.push(`${h} ${n.title}`, htmlToText(n.content))
       walk(n.id, depth + 1, mode)
