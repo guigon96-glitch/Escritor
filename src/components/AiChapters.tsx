@@ -6,7 +6,7 @@ import { descendants, htmlToText, rootByRole } from '../lib/util'
 import { LLMError, extractJSON, streamChat } from '../lib/llm'
 import { chunks, hash, hygiene, over, proseMetrics, type Metric } from '../lib/prose'
 import { entitiesIn, syncEntities, templateOf } from '../lib/entities'
-import { LazyText, Progress } from './ui'
+import { LazyText, Progress, toast } from './ui'
 
 // O que cada nota mede (vai no prompt e aparece para o autor).
 export const CRITERIA = {
@@ -76,13 +76,68 @@ export default function AiChapters() {
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
 
+  const fichasOf = (text: string) => entitiesIn(nodes, text).map(c => `${c.title}: ${templateOf(c).sections.flatMap(s => s.fields).filter(f => c.fields[f.key]).map(f => `${f.label}: ${c.fields[f.key].slice(0, 120)}`).join('; ')}`).join('\n').slice(0, FICHA_CHARS)
+  const [paste, setPaste] = useState('')
+
+  /** Pedido de análise para colar no Claude (sem a IA local): capítulo inteiro numa vez, mesmos critérios. */
+  const copyPrompt = (ch: BNode) => {
+    const { scenes, text } = chapterText(nodes, ch)
+    if (!text.trim()) { toast('Capítulo sem texto', 'err'); return }
+    const { metrics } = proseMetrics(text, scenes), fichas = fichasOf(text)
+    const genre = project.settings.aiGenre || '', rules = project.settings.aiRules || ''
+    const p = `Você é um editor literário justo de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. ${LINGUA}
+
+Analise o capítulo "${ch.title}" do meu livro.
+${genre ? `\nGênero e convenções do livro (isto é intencional, NÃO é problema):\n${genre}\n` : ''}${rules ? `\nMinhas regras de estilo (avalie a prosa contra elas):\n${rules}\n` : ''}
+${guia(metrics)}
+${fichas ? `\nFichas dos personagens que aparecem (aponte contradição com elas):\n${fichas}\n` : ''}
+Critérios (nota inteira de 0 a 10; 10 = publicável, 5 = mediano, 0 = falha grave):
+${KEYS.map(k => `- ${k} (${CRITERIA[k][0]}): ${CRITERIA[k][1]}`).join('\n')}
+
+Texto:
+${text}
+
+---
+Dê uma nota honesta para cada critério, com um motivo curto que cite um exemplo do texto. Seja justo: aponte o que está fraco, mas dê nota alta quando o texto merece; não procure defeito só para ter o que apontar.
+Em "falta", liste o que impede a nota de ser 10 (até ${MAX_ITENS}): cada item é uma mudança concreta, dizendo onde. Sem nada a melhorar, deixe vazio e dê 10; nota abaixo de 10 exige pelo menos um item.
+Em "problemas", liste só problemas concretos que existem (até 10, mais graves primeiro; lista vazia é normal), principalmente inconsistências. "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas. Não aponte escolhas do mundo e do enredo (violência, crueldade, costumes, decisões dos personagens). "trecho" é a frase exata copiada do texto; "sugestao" é como corrigir. "tipo" é um destes: ${TIPOS.join(', ')}.
+
+Responda só com um bloco json, exatamente neste formato (eu colo no meu app):
+{"tinteiro":"analise","capitulo":"${ch.id}","notas":{${KEYS.map(k => `"${k}":{"nota":0,"motivo":"","falta":[]}`).join(',')}},"problemas":[{"tipo":"","trecho":"","problema":"","sugestao":""}]}`
+    navigator.clipboard?.writeText(p).then(() => toast('Pedido copiado. Cole no Claude e traga a resposta para a caixa acima.'), () => toast('Não consegui copiar', 'err'))
+  }
+
+  /** Grava a análise colada do Claude. Valida tudo: veio de texto colado. */
+  const importPaste = async () => {
+    setError('')
+    let r: { tinteiro?: string; capitulo?: string; notas?: Record<string, { nota?: number; motivo?: string; falta?: string[] }>; problemas?: Problem[] }
+    try { r = JSON.parse(paste.slice(paste.indexOf('{'), paste.lastIndexOf('}') + 1)) } catch { setError('O texto colado não é um JSON válido. Copie de novo o bloco inteiro da resposta do Claude.'); return }
+    const ch = chapters.find(c => c.id === r.capitulo)
+    if (r.tinteiro !== 'analise' || !ch) { setError('Não reconheci a análise ou o capítulo dela. Use o pedido copiado pelo botão 📋 do capítulo.'); return }
+    const faltam = KEYS.filter(k => typeof r.notas?.[k]?.nota !== 'number')
+    if (faltam.length) { setError(`A resposta não tem nota para: ${faltam.join(', ')}.`); return }
+    const { scenes, text } = chapterText(nodes, ch), { words, metrics } = proseMetrics(text, scenes)
+    const just = new Map((byCh.get(ch.id)?.metrics || []).map(m => [m.key, m.justificativa]))
+    const notas = Object.fromEntries(KEYS.map(k => {
+      const v = r.notas![k], nv = Math.max(0, Math.min(10, Math.round(v.nota!)))
+      const falta = nv < 10 ? (Array.isArray(v.falta) ? v.falta : []).filter(t => typeof t === 'string' && t.trim()).slice(0, MAX_ITENS) : []
+      const nota = falta.length ? nv : 10 // igual à análise local: sem ponto a melhorar, a nota é 10
+      // sem "partes": a reanálise local começa do zero em vez de misturar com as partes dela
+      return [k, { nota, motivos: typeof v.motivo === 'string' && v.motivo.trim() ? [v.motivo.trim()] : [], itens: [falta.map(t => ({ t: t.trim(), custo: Math.round((10 - nv) / falta.length * 100) / 100 }))] }]
+    })) as ChapterAnalysis['notas']
+    const problemas = (Array.isArray(r.problemas) ? r.problemas : []).filter(p => typeof p?.problema === 'string' && p.problema.trim())
+      .map(p => ({ tipo: TIPOS.includes(p.tipo) ? p.tipo : 'outro', trecho: String(p.trecho || ''), problema: p.problema.trim(), sugestao: String(p.sugestao || ''), parte: 0 }))
+    await db.kv.put({ key: kvKey(ch.id), value: { at: Date.now(), hash: hash(text), words, metrics: metrics.map(m => just.get(m.key)?.trim() ? { ...m, justificativa: just.get(m.key) } : m), notas, problemas, fichas: [] } satisfies ChapterAnalysis })
+    setPaste(''); setOpen(ch.id); toast(`Análise de "${ch.title}" gravada`)
+  }
+
   const fresh = (ch: BNode) => { const a = byCh.get(ch.id); return !!a && a.hash === hash(chapterText(nodes, ch).text) }
 
   async function analyse(ch: BNode, n: number, of: number, signal: AbortSignal, zero = false) {
     const { scenes, sceneIds, text } = chapterText(nodes, ch)
     if (!text.trim()) return
     const { words, metrics } = proseMetrics(text, scenes)
-    const fichas = entitiesIn(nodes, text).map(c => `${c.title}: ${templateOf(c).sections.flatMap(s => s.fields).filter(f => c.fields[f.key]).map(f => `${f.label}: ${c.fields[f.key].slice(0, 120)}`).join('; ')}`).join('\n').slice(0, FICHA_CHARS)
+    const fichas = fichasOf(text)
     const rules = (project.settings.aiRules || '').slice(0, RULES_CHARS)
     const genre = (project.settings.aiGenre || '').slice(0, GENRE_CHARS)
     const parts = chunks(text, PART_CHARS)
@@ -291,6 +346,11 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
       {detail && !busy && <button onClick={() => confirm(`Analisar "${detail.title}" do zero? As notas, os problemas e as justificativas deste capítulo serão substituídos quando a nova análise terminar.`) && run([detail], true)} title="Ignora o histórico deste capítulo">Analisar do zero</button>}
     </div>
     <div className="ai-scroll">
+      <details className="ai-item"><summary>Analisar pelo Claude, sem a IA local</summary>
+        <small className="muted">Toque em 📋 no capítulo para copiar o pedido, cole numa conversa com o Claude e cole aqui o bloco da resposta. As métricas anti-IA o app mede sozinho.</small>
+        <textarea rows={3} value={paste} onChange={e => setPaste(e.target.value)} aria-label="Colar análise do Claude" placeholder='Cole aqui a resposta do Claude ({"tinteiro":"analise", …})' />
+        <button disabled={!paste.trim()} onClick={importPaste}>Gravar análise</button>
+      </details>
       {busy && <p className="muted" aria-live="polite">{busy} (cada parte leva cerca de um minuto)</p>}
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
       {!detail && <>
@@ -305,7 +365,7 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
               <td style={{ color: r ? color(geral(r)) : undefined }}>{r ? <b>{f1(geral(r))}</b> : '—'}</td>
               <td style={{ color: r ? color(overall(r)) : undefined }}>{r ? f1(overall(r)) : '—'}</td>
               <td style={{ color: r ? color(hygiene(r.metrics)) : undefined }}>{r ? f1(hygiene(r.metrics)) : '—'}</td>
-              <td><button disabled={!!busy} onClick={() => run([ch])} title="Analisar este capítulo">↻</button></td>
+              <td><button disabled={!!busy} onClick={() => run([ch])} title="Analisar este capítulo">↻</button> <button onClick={() => copyPrompt(ch)} title="Copiar pedido de análise para o Claude">📋</button></td>
             </tr>
           })}</tbody>
         </table>
