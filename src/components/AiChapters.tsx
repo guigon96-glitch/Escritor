@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, type BNode } from '../lib/db'
+import { db, type BNode, type Project } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { descendants, htmlToText, rootByRole } from '../lib/util'
 import { LLMError, extractJSON, streamChat } from '../lib/llm'
@@ -63,29 +63,20 @@ function chapterText(nodes: BNode[], ch: BNode) {
   return { scenes: scenes.length, sceneIds: scenes.map(s => s.id), text: scenes.map(s => htmlToText(s.content)).filter(Boolean).join('\n\n') }
 }
 
-export default function AiChapters() {
-  const ws = useWS()
-  const { project, nodes } = ws
+const fichasOf = (nodes: BNode[], text: string) => entitiesIn(nodes, text).map(c => `${c.title}: ${templateOf(c).sections.flatMap(s => s.fields).filter(f => c.fields[f.key]).map(f => `${f.label}: ${c.fields[f.key].slice(0, 120)}`).join('; ')}`).join('\n').slice(0, FICHA_CHARS)
+
+function chaptersOf(nodes: BNode[]) {
   const ms = rootByRole(nodes, 'manuscript')
-  const chapters = ms ? descendants(nodes, ms.id).filter(n => n.kind === 'folder' && descendants(nodes, n.id).some(s => s.kind === 'text')) : []
-  const saved = useLiveQuery(() => db.kv.where('key').anyOf(chapters.map(c => kvKey(c.id))).toArray(), [chapters.map(c => c.id).join()]) || []
-  const byCh = new Map(saved.map(kv => [kv.key.slice(8), kv.value as ChapterAnalysis]))
-  const [open, setOpen] = useState<string | null>(null)
-  const [busy, setBusy] = useState('')
-  const [error, setError] = useState('')
-  const abort = useRef<AbortController | null>(null)
-  useEffect(() => () => abort.current?.abort(), [])
+  return ms ? descendants(nodes, ms.id).filter(n => n.kind === 'folder' && descendants(nodes, n.id).some(s => s.kind === 'text')) : []
+}
 
-  const fichasOf = (text: string) => entitiesIn(nodes, text).map(c => `${c.title}: ${templateOf(c).sections.flatMap(s => s.fields).filter(f => c.fields[f.key]).map(f => `${f.label}: ${c.fields[f.key].slice(0, 120)}`).join('; ')}`).join('\n').slice(0, FICHA_CHARS)
-  const [paste, setPaste] = useState('')
-
-  /** Pedido de análise para colar no Claude (sem a IA local): capítulo inteiro numa vez, mesmos critérios. */
-  const copyPrompt = (ch: BNode) => {
-    const { scenes, text } = chapterText(nodes, ch)
-    if (!text.trim()) { toast('Capítulo sem texto', 'err'); return }
-    const { metrics } = proseMetrics(text, scenes), fichas = fichasOf(text)
-    const genre = project.settings.aiGenre || '', rules = project.settings.aiRules || ''
-    const p = `Você é um editor literário justo de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. ${LINGUA}
+/** Pedido de análise para o Claude (sem a IA local): capítulo inteiro numa vez, mesmos critérios. mcp: grava por ferramenta em vez de colar. */
+function buildPrompt(project: Project, nodes: BNode[], ch: BNode, mcp = false) {
+  const { scenes, text } = chapterText(nodes, ch)
+  if (!text.trim()) throw new Error('Capítulo sem texto')
+  const { metrics } = proseMetrics(text, scenes), fichas = fichasOf(nodes, text)
+  const genre = project.settings.aiGenre || '', rules = project.settings.aiRules || ''
+  return `Você é um editor literário justo de ficção adulta e sombria. Avalia a prosa sem julgamento moral do conteúdo: crueldade, injustiça e personagens sem compaixão são escolhas do autor, não erros. ${LINGUA}
 
 Analise o capítulo "${ch.title}" do meu livro.
 ${genre ? `\nGênero e convenções do livro (isto é intencional, NÃO é problema):\n${genre}\n` : ''}${rules ? `\nMinhas regras de estilo (avalie a prosa contra elas):\n${rules}\n` : ''}
@@ -102,33 +93,87 @@ Dê uma nota honesta para cada critério, com um motivo curto que cite um exempl
 Em "falta", liste o que impede a nota de ser 10 (até ${MAX_ITENS}): cada item é uma mudança concreta, dizendo onde. Sem nada a melhorar, deixe vazio e dê 10; nota abaixo de 10 exige pelo menos um item.
 Em "problemas", liste só problemas concretos que existem (até 10, mais graves primeiro; lista vazia é normal), principalmente inconsistências. "inconsistência" é só contradição de FATO (nome, lugar, ferimento, objeto, tempo, quem está onde) com o próprio texto ou as fichas. Não aponte escolhas do mundo e do enredo (violência, crueldade, costumes, decisões dos personagens). "trecho" é a frase exata copiada do texto; "sugestao" é como corrigir. "tipo" é um destes: ${TIPOS.join(', ')}.
 
-Responda só com um bloco json, exatamente neste formato (eu colo no meu app):
+${mcp ? 'Grave a análise com a ferramenta gravar_analise, com os argumentos exatamente neste formato:' : 'Responda só com um bloco json, exatamente neste formato (eu colo no meu app):'}
 {"tinteiro":"analise","capitulo":"${ch.id}","notas":{${KEYS.map(k => `"${k}":{"nota":0,"motivo":"","falta":[]}`).join(',')}},"problemas":[{"tipo":"","trecho":"","problema":"","sugestao":""}]}`
+}
+
+type PastedAnalysis = { tinteiro?: string; capitulo?: string; notas?: Record<string, { nota?: number; motivo?: string; falta?: string[] }>; problemas?: Problem[] }
+
+/** Grava a análise vinda do Claude (colada ou por MCP). Valida tudo: veio de fora do app. */
+async function saveAnalysis(nodes: BNode[], ch: BNode, r: PastedAnalysis) {
+  const old = (await db.kv.get(kvKey(ch.id)))?.value as ChapterAnalysis | undefined
+  const faltam = KEYS.filter(k => typeof r.notas?.[k]?.nota !== 'number')
+  if (faltam.length) throw new Error(`A resposta não tem nota para: ${faltam.join(', ')}.`)
+  const { scenes, text } = chapterText(nodes, ch), { words, metrics } = proseMetrics(text, scenes)
+  const just = new Map((old?.metrics || []).map(m => [m.key, m.justificativa]))
+  const notas = Object.fromEntries(KEYS.map(k => {
+    const v = r.notas![k], nv = Math.max(0, Math.min(10, Math.round(v.nota!)))
+    const falta = nv < 10 ? (Array.isArray(v.falta) ? v.falta : []).filter(t => typeof t === 'string' && t.trim()).slice(0, MAX_ITENS) : []
+    const nota = falta.length ? nv : 10 // igual à análise local: sem ponto a melhorar, a nota é 10
+    // sem "partes": a reanálise local começa do zero em vez de misturar com as partes dela
+    return [k, { nota, motivos: typeof v.motivo === 'string' && v.motivo.trim() ? [v.motivo.trim()] : [], itens: [falta.map(t => ({ t: t.trim(), custo: Math.round((10 - nv) / falta.length * 100) / 100 }))] }]
+  })) as ChapterAnalysis['notas']
+  const problemas = (Array.isArray(r.problemas) ? r.problemas : []).filter(p => typeof p?.problema === 'string' && p.problema.trim())
+    .map(p => ({ tipo: TIPOS.includes(p.tipo) ? p.tipo : 'outro', trecho: String(p.trecho || ''), problema: p.problema.trim(), sugestao: String(p.sugestao || ''), parte: 0 }))
+  await db.kv.put({ key: kvKey(ch.id), value: { at: Date.now(), hash: hash(text), words, metrics: metrics.map(m => just.get(m.key)?.trim() ? { ...m, justificativa: just.get(m.key) } : m), notas, problemas, fichas: [] } satisfies ChapterAnalysis })
+}
+
+/** Ferramentas do servidor MCP (electron/mcp.cjs), sobre o livro aberto no app. */
+export async function agentCall(name: string, args: Record<string, unknown>): Promise<string> {
+  const project = await db.projects.get(((await db.kv.get('lastProject'))?.value as string) || '')
+  if (!project) throw new Error('Nenhum livro aberto no Tinteiro. Abra o livro e tente de novo.')
+  const nodes = await db.nodes.where('projectId').equals(project.id).toArray(), chapters = chaptersOf(nodes)
+  const analysis = async (id: string) => (await db.kv.get(kvKey(id)))?.value as ChapterAnalysis | undefined
+  const nJust = (a?: ChapterAnalysis) => a ? [...a.problemas, ...KEYS.flatMap(k => (a.notas[k].itens || []).flat())].filter(x => x.justificativa?.trim()).length : 0
+  if (name === 'listar_capitulos') return JSON.stringify({ livro: project.title, capitulos: await Promise.all(chapters.map(async ch => {
+    const a = await analysis(ch.id), { scenes, text } = chapterText(nodes, ch)
+    return { id: ch.id, titulo: ch.title, palavras: proseMetrics(text, scenes).words, analise: !a ? 'sem análise' : a.hash === hash(text) ? 'em dia' : 'texto mudou', nota: a && geral(a), justificativas: nJust(a) }
+  })) })
+  const ch = chapters.find(c => c.id === args.capitulo)
+  if (!ch) throw new Error('Capítulo não encontrado no livro aberto. Use o id de listar_capitulos.')
+  if (name === 'pedir_analise') return buildPrompt(project, nodes, ch, true)
+  if (name !== 'gravar_analise') throw new Error('Ferramenta desconhecida: ' + name)
+  const just = nJust(await analysis(ch.id))
+  if (just && args.substituir !== true) throw new Error(`A análise atual de "${ch.title}" tem ${just} justificativa(s) do autor, que seriam perdidas. Pergunte ao autor e só então repita com "substituir": true.`)
+  await saveAnalysis(nodes, ch, args as PastedAnalysis)
+  return `Análise de "${ch.title}" gravada. Nota geral: ${f1(geral((await analysis(ch.id))!))}.`
+}
+
+export default function AiChapters() {
+  const ws = useWS()
+  const { project, nodes } = ws
+  const chapters = chaptersOf(nodes)
+  const saved = useLiveQuery(() => db.kv.where('key').anyOf(chapters.map(c => kvKey(c.id))).toArray(), [chapters.map(c => c.id).join()]) || []
+  const byCh = new Map(saved.map(kv => [kv.key.slice(8), kv.value as ChapterAnalysis]))
+  const [open, setOpen] = useState<string | null>(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const abort = useRef<AbortController | null>(null)
+  useEffect(() => () => abort.current?.abort(), [])
+
+  const [paste, setPaste] = useState('')
+
+  const copyPrompt = (ch: BNode) => {
+    let p: string
+    try { p = buildPrompt(project, nodes, ch) } catch (e) { toast((e as Error).message, 'err'); return }
     navigator.clipboard?.writeText(p).then(() => toast('Pedido copiado. Cole no Claude e traga a resposta para a caixa acima.'), () => toast('Não consegui copiar', 'err'))
   }
 
-  /** Grava a análise colada do Claude. Valida tudo: veio de texto colado. */
   const importPaste = async () => {
     setError('')
-    let r: { tinteiro?: string; capitulo?: string; notas?: Record<string, { nota?: number; motivo?: string; falta?: string[] }>; problemas?: Problem[] }
+    let r: PastedAnalysis
     try { r = JSON.parse(paste.slice(paste.indexOf('{'), paste.lastIndexOf('}') + 1)) } catch { setError('O texto colado não é um JSON válido. Copie de novo o bloco inteiro da resposta do Claude.'); return }
     const ch = chapters.find(c => c.id === r.capitulo)
     if (r.tinteiro !== 'analise' || !ch) { setError('Não reconheci a análise ou o capítulo dela. Use o pedido copiado pelo botão 📋 do capítulo.'); return }
-    const faltam = KEYS.filter(k => typeof r.notas?.[k]?.nota !== 'number')
-    if (faltam.length) { setError(`A resposta não tem nota para: ${faltam.join(', ')}.`); return }
-    const { scenes, text } = chapterText(nodes, ch), { words, metrics } = proseMetrics(text, scenes)
-    const just = new Map((byCh.get(ch.id)?.metrics || []).map(m => [m.key, m.justificativa]))
-    const notas = Object.fromEntries(KEYS.map(k => {
-      const v = r.notas![k], nv = Math.max(0, Math.min(10, Math.round(v.nota!)))
-      const falta = nv < 10 ? (Array.isArray(v.falta) ? v.falta : []).filter(t => typeof t === 'string' && t.trim()).slice(0, MAX_ITENS) : []
-      const nota = falta.length ? nv : 10 // igual à análise local: sem ponto a melhorar, a nota é 10
-      // sem "partes": a reanálise local começa do zero em vez de misturar com as partes dela
-      return [k, { nota, motivos: typeof v.motivo === 'string' && v.motivo.trim() ? [v.motivo.trim()] : [], itens: [falta.map(t => ({ t: t.trim(), custo: Math.round((10 - nv) / falta.length * 100) / 100 }))] }]
-    })) as ChapterAnalysis['notas']
-    const problemas = (Array.isArray(r.problemas) ? r.problemas : []).filter(p => typeof p?.problema === 'string' && p.problema.trim())
-      .map(p => ({ tipo: TIPOS.includes(p.tipo) ? p.tipo : 'outro', trecho: String(p.trecho || ''), problema: p.problema.trim(), sugestao: String(p.sugestao || ''), parte: 0 }))
-    await db.kv.put({ key: kvKey(ch.id), value: { at: Date.now(), hash: hash(text), words, metrics: metrics.map(m => just.get(m.key)?.trim() ? { ...m, justificativa: just.get(m.key) } : m), notas, problemas, fichas: [] } satisfies ChapterAnalysis })
+    try { await saveAnalysis(nodes, ch, r) } catch (e) { setError((e as Error).message); return }
     setPaste(''); setOpen(ch.id); toast(`Análise de "${ch.title}" gravada`)
+  }
+
+  /** Copia a configuração do MCP: comando para o Claude Code ou JSON para Antigravity e Claude Desktop. */
+  const copyMcp = async (cli: boolean) => {
+    const c = await window.tinteiroNative!.mcpConfig!()
+    const txt = cli ? `claude mcp add --scope user tinteiro --env ELECTRON_RUN_AS_NODE=1 -- "${c.command}" "${c.args[0]}"` : JSON.stringify({ mcpServers: { tinteiro: c } }, null, 2)
+    navigator.clipboard.writeText(txt).then(() => toast('Copiado'), () => toast('Não consegui copiar', 'err'))
   }
 
   const fresh = (ch: BNode) => { const a = byCh.get(ch.id); return !!a && a.hash === hash(chapterText(nodes, ch).text) }
@@ -137,7 +182,7 @@ Responda só com um bloco json, exatamente neste formato (eu colo no meu app):
     const { scenes, sceneIds, text } = chapterText(nodes, ch)
     if (!text.trim()) return
     const { words, metrics } = proseMetrics(text, scenes)
-    const fichas = fichasOf(text)
+    const fichas = fichasOf(nodes, text)
     const rules = (project.settings.aiRules || '').slice(0, RULES_CHARS)
     const genre = (project.settings.aiGenre || '').slice(0, GENRE_CHARS)
     const parts = chunks(text, PART_CHARS)
@@ -346,6 +391,10 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
       {detail && !busy && <button onClick={() => confirm(`Analisar "${detail.title}" do zero? As notas, os problemas e as justificativas deste capítulo serão substituídos quando a nova análise terminar.`) && run([detail], true)} title="Ignora o histórico deste capítulo">Analisar do zero</button>}
     </div>
     <div className="ai-scroll">
+      {window.tinteiroNative?.mcpConfig && <details className="ai-item"><summary>Conectar ao Claude ou Antigravity (MCP)</summary>
+        <small className="muted">Conecte uma vez e peça por lá: "analise os capítulos pendentes do Tinteiro". As notas aparecem aqui sozinhas, sem copiar e colar. O Tinteiro precisa estar aberto, com o livro.<br />Claude Code: cole o comando no terminal. Antigravity e Claude Desktop: cole o JSON no arquivo de configuração de servidores MCP e reinicie o programa.</small>
+        <div className="row wrap"><button onClick={() => copyMcp(true)}>Copiar comando do Claude Code</button><button onClick={() => copyMcp(false)}>Copiar JSON (Antigravity / Claude Desktop)</button></div>
+      </details>}
       <details className="ai-item"><summary>Analisar pelo Claude, sem a IA local</summary>
         <small className="muted">Toque em 📋 no capítulo para copiar o pedido, cole numa conversa com o Claude e cole aqui o bloco da resposta. As métricas anti-IA o app mede sozinho.</small>
         <textarea rows={3} value={paste} onChange={e => setPaste(e.target.value)} aria-label="Colar análise do Claude" placeholder='Cole aqui a resposta do Claude ({"tinteiro":"analise", …})' />

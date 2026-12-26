@@ -71,6 +71,21 @@ O botão **🤖 IA** abre um painel ao lado do texto, como a Consulta. A IA roda
 
 Se aparecer "Não consegui falar com o servidor de IA": o servidor não está ligado ou o CORS está desligado. Se aparecer "modelo não carregado": o nome em `/v1/models` é diferente; em desenvolvimento, ponha esse nome em `LLM_MODEL` no `.env` (veja `.env.example`). No Android a IA não funciona, porque `localhost` no celular é o próprio celular.
 
+## Analisar capítulos pelo Claude ou Antigravity (MCP, só no Windows)
+
+O app do Windows inclui um servidor MCP: o Claude ou o Antigravity, no mesmo computador, lê cada capítulo, analisa e grava as notas
+no Tinteiro, sem copiar e colar e sem a IA local.
+
+1. No Tinteiro, abra **🤖 IA → 🔍 Capítulos → Conectar ao Claude ou Antigravity (MCP)**.
+2. **Claude Code:** copie o comando e rode no terminal. **Antigravity:** copie o JSON e cole em *MCP Servers → Manage MCP Servers → View raw config*.
+   **Claude Desktop:** cole o JSON em *Configurações → Desenvolvedor → Editar configuração*. Se o arquivo já tiver outros servidores,
+   acrescente só a parte `"tinteiro": {…}` dentro de `mcpServers`. Reinicie o programa.
+3. Com o Tinteiro aberto no livro, peça: *“analise os capítulos pendentes do Tinteiro, um por vez”*.
+
+Ferramentas: `listar_capitulos`, `pedir_analise` e `gravar_analise`. Nenhuma altera o texto do livro. Análise com justificativas suas só é
+substituída com a sua confirmação. O texto do capítulo é enviado ao serviço de IA que você usar. O claude.ai no navegador e as sessões
+na nuvem não alcançam o app, porque ele roda no seu computador. Depois de uma atualização do Tinteiro, reconecte o servidor (`/mcp` no Claude Code).
+
 ## Configurar o Google Drive (uma vez)
 
 Você cria **duas credenciais no mesmo projeto do Google**: “Aplicativo da Web” (usada pelo tablet/site) e

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('tinteiroNative', {
   updateCheck: () => ipcRenderer.invoke('update:check'),
   updateInstall: () => ipcRenderer.invoke('update:install'),
   printPdf: (html, opts) => ipcRenderer.invoke('pdf:print', html, opts),
+  mcpConfig: () => ipcRenderer.invoke('mcp:config'),
   onUpdate: cb => {
     const h = (_e, data) => cb(data)
     ipcRenderer.on('update:status', h)
