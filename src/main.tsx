@@ -8,9 +8,11 @@ import '@fontsource/inter/latin-500.css'
 import '@fontsource/inter/latin-600.css'
 import App from './App'
 import { setupNative } from './lib/native'
+import { agentCall } from './components/AiChapters'
 import './styles.css'
 
 setupNative()
+window.tinteiroAgent = agentCall // chamado pelo servidor MCP (electron/main.cjs)
 
 // Offline cache (web/tablet). The Windows app ships its files locally and doesn't need it.
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !(window as any).tinteiroNative) {

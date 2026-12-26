@@ -9,6 +9,7 @@ const { pathToFileURL } = require('node:url')
 const { execFile } = require('node:child_process')
 const os = require('node:os')
 const { autoUpdater } = require('electron-updater')
+const { serveApp } = require('./mcp.cjs')
 
 const DIST = path.join(__dirname, '..', 'dist')
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
@@ -70,7 +71,13 @@ app.whenReady().then(() => {
   createWindow()
   setupUpdater()
   startLocalAI()
+  // MCP: os capítulos estão no banco da janela, então é ela que responde (agentCall em src/components/AiChapters.tsx)
+  serveApp((name, args) => {
+    if (!win || win.isDestroyed()) throw new Error('O Tinteiro está fechando.')
+    return win.webContents.executeJavaScript(`window.tinteiroAgent(${JSON.stringify(name)}, ${JSON.stringify(args)})`)
+  })
 })
+ipcMain.handle('mcp:config', () => ({ command: process.execPath, args: [path.join(__dirname, 'mcp.cjs')], env: { ELECTRON_RUN_AS_NODE: '1' } }))
 
 /* ---------------- Painel Consulta (<webview>) ---------------- */
 // Google e Claude recusam login em navegador embutido que se identifica como Electron:

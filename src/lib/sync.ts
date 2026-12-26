@@ -100,12 +100,14 @@ interface NativeBridge {
   updateCheck?(): Promise<boolean>
   updateInstall?(): Promise<void>
   onUpdate?(cb: (d: unknown) => void): () => void
+  /** Como o Claude/Antigravity inicia o servidor MCP deste app. */
+  mcpConfig?(): Promise<{ command: string; args: string[]; env: Record<string, string> }>
   /** Gera o PDF direto (sem janela de impressão), com marcadores e tags de acessibilidade. */
   printPdf?(html: string, opts: { outline: boolean; tagged: boolean }): Promise<Uint8Array>
 }
 
 declare global {
-  interface Window { google?: any; tinteiroNative?: NativeBridge }
+  interface Window { google?: any; tinteiroNative?: NativeBridge; tinteiroAgent?: (name: string, args: Record<string, unknown>) => Promise<string> }
 }
 
 /** Running inside the Windows app (Electron)? */
