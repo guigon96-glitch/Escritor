@@ -13,6 +13,7 @@ import { countWords, fmt, readingTime, roleOf } from '../lib/util'
 import { Progress, toast } from './ui'
 import { CodexHighlight, buildTerms, codexKey, type CodexTerms } from '../lib/codex'
 import { templateFor } from '../lib/templates'
+import { openEditors } from '../lib/edits'
 
 export const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Garamond', 'Palatino Linotype', 'Inter', 'Arial', 'Courier New']
 
@@ -143,6 +144,7 @@ export default function Editor({ node }: { node: BNode }) {
   const s = project.settings
   const saveTimer = useRef<number>(0)
   const pending = useRef<string | null>(null)
+  const saving = useRef<Promise<unknown>>(Promise.resolve())
   const [finding, setFinding] = useState(false)
   const [words, setWords] = useState(0)
   const [selWords, setSelWords] = useState(0)
@@ -163,8 +165,9 @@ export default function Editor({ node }: { node: BNode }) {
     if (pending.current !== null) {
       const html = pending.current
       pending.current = null
-      updateNode(node.id, { content: html }).then(() => recordWords())
+      saving.current = updateNode(node.id, { content: html }).then(() => recordWords())
     }
+    return saving.current
   }, [node.id, recordWords])
 
   const editor = useEditor({
@@ -214,8 +217,20 @@ export default function Editor({ node }: { node: BNode }) {
     return () => { if (ws.editorRef.current === editor) ws.editorRef.current = null }
   }, [editor, ws.editorRef])
 
+  useEffect(() => {
+    if (!editor) return
+    const entry = { flush, set: (html: string) => {
+      clearTimeout(saveTimer.current)
+      pending.current = null
+      editor.commands.setContent(html, { emitUpdate: false })
+      setWords(countWords(editor.getText()))
+    } }
+    openEditors.set(node.id, entry)
+    return () => { if (openEditors.get(node.id) === entry) openEditors.delete(node.id) }
+  }, [editor, node.id, flush])
+
   // save when leaving
-  useEffect(() => () => flush(), [flush])
+  useEffect(() => () => { flush() }, [flush])
   useEffect(() => {
     const h = () => flush()
     window.addEventListener('beforeunload', h)

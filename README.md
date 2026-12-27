@@ -82,7 +82,11 @@ no Tinteiro, sem copiar e colar e sem a IA local.
    acrescente só a parte `"tinteiro": {…}` dentro de `mcpServers`. Reinicie o programa.
 3. Com o Tinteiro aberto no livro, peça: *“analise os capítulos pendentes do Tinteiro, um por vez”*.
 
-Ferramentas: `listar_capitulos`, `pedir_analise` e `gravar_analise`. Nenhuma altera o texto do livro. Análise com justificativas suas só é
+Para mudar o texto, peça o que quer: *“no capítulo 3, deixe o diálogo do Kael mais seco”*. Antes de cada alteração, o Tinteiro guarda a
+versão anterior das cenas mudadas em **Inspetor → Snapshots**, onde dá para comparar e restaurar. Ficam os 10 backups mais recentes de cada
+capítulo; os snapshots que você tira à mão não entram nessa conta.
+
+Ferramentas: `listar_capitulos`, `pedir_analise`, `gravar_analise`, `ler_capitulo` e `alterar_texto`. Só a última altera o texto do livro. Análise com justificativas suas só é
 substituída com a sua confirmação. O texto do capítulo é enviado ao serviço de IA que você usar. O claude.ai no navegador e as sessões
 na nuvem não alcançam o app, porque ele roda no seu computador. Depois de uma atualização do Tinteiro, reconecte o servidor (`/mcp` no Claude Code).
 

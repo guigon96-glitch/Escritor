@@ -7,6 +7,7 @@ import Typography from '@tiptap/extension-typography'
 import { db, now, updateNode, type BNode } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { childrenOf, descendants, fmt, roleOf, wordsOf } from '../lib/util'
+import { openEditors } from '../lib/edits'
 import { nodeIcon } from './Binder'
 import { LazyText } from './ui'
 
@@ -143,7 +144,15 @@ function Outliner({ parent }: { parent: BNode }) {
 function SceneEditor({ node }: { node: BNode }) {
   const t = useRef<number>(0)
   const pending = useRef<string | null>(null)
+  const saving = useRef<Promise<unknown>>(Promise.resolve())
   const { recordWords } = useWS()
+  const flush = () => {
+    clearTimeout(t.current)
+    const h = pending.current
+    pending.current = null
+    if (h !== null) saving.current = updateNode(node.id, { content: h }).then(recordWords)
+    return saving.current
+  }
   const editor = useEditor({
     extensions: [StarterKit.configure({ link: false }), TextAlign.configure({ types: ['heading', 'paragraph'] }), Highlight.configure({ multicolor: true }), Typography],
     content: node.content,
@@ -151,10 +160,17 @@ function SceneEditor({ node }: { node: BNode }) {
     onUpdate: ({ editor }) => {
       pending.current = editor.getHTML()
       clearTimeout(t.current)
-      t.current = window.setTimeout(() => { const h = pending.current; pending.current = null; if (h !== null) updateNode(node.id, { content: h }).then(recordWords) }, 700)
+      t.current = window.setTimeout(flush, 700)
     }
   }, [node.id])
   useEffect(() => () => { clearTimeout(t.current); if (pending.current !== null) updateNode(node.id, { content: pending.current }) }, [node.id])
+  useEffect(() => {
+    if (!editor) return
+    const entry = { flush, set: (html: string) => { clearTimeout(t.current); pending.current = null; editor.commands.setContent(html, { emitUpdate: false }) } }
+    openEditors.set(node.id, entry)
+    return () => { if (openEditors.get(node.id) === entry) openEditors.delete(node.id) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, node.id])
   return <EditorContent editor={editor} />
 }
 

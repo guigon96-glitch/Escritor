@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { updateNode, type BNode } from '../lib/db'
 import type { FieldDef, Template } from '../lib/templates'
 import { imageToDataUrl, pickFile } from '../lib/util'
-import { LazyInput, LazyText, toast } from './ui'
+import { LazyInput, LazyText, Modal, toast } from './ui'
 
 function FieldInput({ f, value, onChange }: { f: FieldDef; value: string; onChange: (v: string) => void }) {
   if (f.type === 'long') return <LazyText value={value} rows={2} placeholder={f.hint} onCommit={onChange} />
@@ -35,25 +35,35 @@ export default function EntitySheet({ node, template, header, extraTabs }: {
   const setField = (k: string, v: string) => updateNode(node.id, { fields: { ...node.fields, [k]: v } })
   const filled = (fields: FieldDef[]) => fields.filter(f => node.fields[f.key]?.trim()).length
 
-  const upload = async () => {
+  const isChar = node.kind === 'character'
+  const [viewSheet, setViewSheet] = useState(false)
+
+  const upload = async (key: 'image' | 'sheetImage') => {
     const f = await pickFile('image/*')
     if (!f) return
-    try { await updateNode(node.id, { image: await imageToDataUrl(f, node.kind === 'character' ? 700 : 1400) }) } catch { toast('Imagem inválida', 'err') }
+    try { await updateNode(node.id, { [key]: await imageToDataUrl(f, key === 'sheetImage' ? 2400 : isChar ? 700 : 1400) }) } catch { toast('Imagem inválida', 'err') }
   }
 
   const sec = template.sections[tab]
   const extraIdx = tab - template.sections.length
   return <div className="sheet">
     <div className="sheet-head">
-      <div className={'portrait' + (node.kind === 'character' ? ' round' : '')} onClick={upload} title="Trocar imagem">
-        {node.image ? <img src={node.image} alt="" /> : <span>{template.icon}<small>Adicionar imagem</small></span>}
+      <div className={'portrait' + (isChar ? ' round' : '')} onClick={() => upload('image')} title="Trocar imagem">
+        {node.image ? <img src={node.image} alt="" /> : <span>{template.icon}<small>{isChar ? 'Foto da ficha' : 'Adicionar imagem'}</small></span>}
       </div>
+      {isChar && <button className="portrait angles" onClick={() => node.sheetImage ? setViewSheet(true) : upload('sheetImage')} title={node.sheetImage ? 'Ver em tamanho grande' : 'Adicionar imagem do personagem em vários ângulos'}>
+        {node.sheetImage ? <img src={node.sheetImage} alt="Personagem em vários ângulos" /> : <span>🧍<small>Vários ângulos</small></span>}
+      </button>}
       <div className="sheet-title">
         <input className="big-title" value={node.title} onChange={e => updateNode(node.id, { title: e.target.value })} placeholder="Nome" />
         {header}
-        {node.image && <button className="linkish small" onClick={() => updateNode(node.id, { image: '' })}>remover imagem</button>}
+        {node.image && <button className="linkish small" onClick={() => updateNode(node.id, { image: '' })}>{isChar ? 'remover foto da ficha' : 'remover imagem'}</button>}
       </div>
     </div>
+    {viewSheet && node.sheetImage && <Modal wide title={`${node.title}: vários ângulos`} onClose={() => setViewSheet(false)} footer={<>
+      <button className="danger" onClick={() => { updateNode(node.id, { sheetImage: '' }); setViewSheet(false) }}>Remover</button>
+      <button onClick={() => upload('sheetImage')}>Trocar imagem</button>
+    </>}><img className="angles-full" src={node.sheetImage} alt={`${node.title} em vários ângulos`} /></Modal>}
     <div className="tabs">
       {tabs.map((t, i) => {
         const s = template.sections[i]
