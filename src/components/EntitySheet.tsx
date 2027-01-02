@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { updateNode, type BNode } from '../lib/db'
+import { updateNode, type BNode, type Crop } from '../lib/db'
 import type { FieldDef, Template } from '../lib/templates'
 import { imageToDataUrl, pickFile } from '../lib/util'
+import CropModal from './CropModal'
 import { LazyInput, LazyText, Modal, toast } from './ui'
 
 function FieldInput({ f, value, onChange }: { f: FieldDef; value: string; onChange: (v: string) => void }) {
@@ -38,17 +39,23 @@ export default function EntitySheet({ node, template, header, extraTabs }: {
   const isChar = node.kind === 'character'
   const [viewSheet, setViewSheet] = useState(false)
 
+  const [cropping, setCropping] = useState<{ src: string; crop?: Crop } | null>(null)
+
   const upload = async (key: 'image' | 'sheetImage') => {
     const f = await pickFile('image/*')
     if (!f) return
-    try { await updateNode(node.id, { [key]: await imageToDataUrl(f, key === 'sheetImage' ? 2400 : isChar ? 700 : 1400) }) } catch { toast('Imagem inválida', 'err') }
+    try {
+      const src = await imageToDataUrl(f, key === 'sheetImage' ? 2400 : 1400)
+      if (isChar && key === 'image') setCropping({ src }) // só grava depois de enquadrar
+      else await updateNode(node.id, { [key]: src })
+    } catch { toast('Imagem inválida', 'err') }
   }
 
   const sec = template.sections[tab]
   const extraIdx = tab - template.sections.length
   return <div className="sheet">
     <div className="sheet-head">
-      <div className={'portrait' + (isChar ? ' round' : '')} onClick={() => upload('image')} title="Trocar imagem">
+      <div className={'portrait' + (isChar ? ' round' : '')} onClick={() => isChar && node.image ? setCropping({ src: node.imageFull || node.image, crop: node.imageCrop }) : upload('image')} title={isChar && node.image ? 'Ajustar ou trocar a foto' : 'Trocar imagem'}>
         {node.image ? <img src={node.image} alt="" /> : <span>{template.icon}<small>{isChar ? 'Foto da ficha' : 'Adicionar imagem'}</small></span>}
       </div>
       {isChar && <button className="portrait angles" onClick={() => node.sheetImage ? setViewSheet(true) : upload('sheetImage')} title={node.sheetImage ? 'Ver em tamanho grande' : 'Adicionar imagem do personagem em vários ângulos'}>
@@ -57,9 +64,12 @@ export default function EntitySheet({ node, template, header, extraTabs }: {
       <div className="sheet-title">
         <input className="big-title" value={node.title} onChange={e => updateNode(node.id, { title: e.target.value })} placeholder="Nome" />
         {header}
-        {node.image && <button className="linkish small" onClick={() => updateNode(node.id, { image: '' })}>{isChar ? 'remover foto da ficha' : 'remover imagem'}</button>}
+        {node.image && !isChar && <button className="linkish small" onClick={() => updateNode(node.id, { image: '' })}>remover imagem</button>}
       </div>
     </div>
+    {cropping && <CropModal key={cropping.src} {...cropping} onClose={() => setCropping(null)} onReplace={() => upload('image')}
+      onRemove={node.image ? () => { updateNode(node.id, { image: '', imageFull: '', imageCrop: undefined }); setCropping(null) } : undefined}
+      onSave={(image, crop) => { updateNode(node.id, { image, imageFull: cropping.src, imageCrop: crop }); setCropping(null) }} />}
     {viewSheet && node.sheetImage && <Modal wide title={`${node.title}: vários ângulos`} onClose={() => setViewSheet(false)} footer={<>
       <button className="danger" onClick={() => { updateNode(node.id, { sheetImage: '' }); setViewSheet(false) }}>Remover</button>
       <button onClick={() => upload('sheetImage')}>Trocar imagem</button>

@@ -45,6 +45,9 @@ export interface Project {
 
 export interface Pin { id: string; x: number; y: number; nodeId?: string; label: string }
 
+/** Enquadramento da foto: centro (0 a 1) e aproximação. */
+export interface Crop { x: number; y: number; zoom: number }
+
 export interface BNode {
   id: string
   projectId: string
@@ -72,6 +75,9 @@ export interface BNode {
   image: string
   /** Prancha do personagem em vários ângulos (a foto da ficha é image). */
   sheetImage?: string
+  /** Foto do personagem sem corte; image é o recorte mostrado no app. */
+  imageFull?: string
+  imageCrop?: Crop
   pins: Pin[]
   aliases: string
   expanded: boolean

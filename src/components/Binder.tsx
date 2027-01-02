@@ -113,7 +113,7 @@ export default function Binder() {
 
   const destroy = async (ids: string[]) => {
     // tombstones so the deletion syncs to other devices
-    await db.nodes.bulkUpdate(ids.map(id => ({ key: id, changes: { deleted: true, content: '', image: '', sheetImage: '', updatedAt: now() } })))
+    await db.nodes.bulkUpdate(ids.map(id => ({ key: id, changes: { deleted: true, content: '', image: '', sheetImage: '', imageFull: '', updatedAt: now() } })))
   }
 
   const menuItems = (n: BNode) => {
