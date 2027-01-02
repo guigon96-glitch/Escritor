@@ -14,7 +14,7 @@ test('ponte MCP: app fechado, ida e volta com acentos, erro do app', async t => 
 
   assert.equal((await rpc('initialize', {})).result.serverInfo.name, 'tinteiro')
   p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n') // sem resposta
-  assert.equal((await rpc('tools/list')).result.tools.length, 3)
+  assert.equal((await rpc('tools/list')).result.tools.length, 5)
   assert.equal((await rpc('nada')).error.code, -32601)
   const off = (await rpc('tools/call', { name: 'listar_capitulos' })).result
   assert.ok(off.isError && /não está aberto/.test(off.content[0].text))

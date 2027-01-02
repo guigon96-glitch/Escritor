@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, type BNode, type Project } from '../lib/db'
+import { db, now, uid, updateNode, type BNode, type Project } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { descendants, htmlToText, rootByRole } from '../lib/util'
 import { LLMError, extractJSON, streamChat } from '../lib/llm'
 import { chunks, hash, hygiene, over, proseMetrics, type Metric } from '../lib/prose'
 import { entitiesIn, syncEntities, templateOf } from '../lib/entities'
+import { KEEP_BACKUPS, applyEdit, cleanSceneHtml, openEditors, staleBackups, type Edit } from '../lib/edits'
 import { LazyText, Progress, toast } from './ui'
 
 // O que cada nota mede (vai no prompt e aparece para o autor).
@@ -118,8 +119,35 @@ async function saveAnalysis(nodes: BNode[], ch: BNode, r: PastedAnalysis) {
   await db.kv.put({ key: kvKey(ch.id), value: { at: Date.now(), hash: hash(text), words, metrics: metrics.map(m => just.get(m.key)?.trim() ? { ...m, justificativa: just.get(m.key) } : m), notas, problemas, fichas: [] } satisfies ChapterAnalysis })
 }
 
+/** Altera o texto do capítulo a pedido do autor, guardando antes a versão anterior das cenas mudadas. Tudo ou nada. */
+async function editChapter(ch: BNode, sceneIds: string[], args: Record<string, unknown>): Promise<string> {
+  const edits = args.alteracoes as Edit[], resumo = typeof args.resumo === 'string' ? args.resumo.trim().slice(0, 120) : ''
+  if (!Array.isArray(edits) || !edits.length || edits.some(e => typeof e?.novo !== 'string' || (e.trecho !== undefined && typeof e.trecho !== 'string'))) throw new Error('Mande "alteracoes": uma lista com "cena", "trecho" e "novo".')
+  const alien = edits.find(e => !sceneIds.includes(e.cena))
+  if (alien) throw new Error(`A cena "${alien.cena}" não é deste capítulo. Use os ids de ler_capitulo.`)
+  const changed = await db.transaction('rw', db.nodes, db.projects, db.snapshots, async () => {
+    const t = now(), out: { id: string; title: string; html: string }[] = []
+    for (const id of new Set(edits.map(e => e.cena))) {
+      const n = (await db.nodes.get(id))!
+      const html = cleanSceneHtml(edits.filter(e => e.cena === id).reduce(applyEdit, n.content))
+      if (html === n.content) continue
+      await db.snapshots.add({ id: uid(), projectId: n.projectId, nodeId: id, title: `Backup antes do MCP${resumo ? `: ${resumo}` : ''}`, content: n.content, createdAt: t, updatedAt: t, auto: ch.id })
+      await updateNode(id, { content: html })
+      out.push({ id, title: n.title, html })
+    }
+    const backups = await db.snapshots.where('projectId').equals(ch.projectId).filter(s => s.auto === ch.id && !s.deleted).toArray()
+    for (const s of staleBackups(backups)) await db.snapshots.update(s.id, { deleted: true, content: '', updatedAt: t })
+    return out
+  })
+  if (!changed.length) throw new Error('Nada mudou: o texto novo é igual ao atual.')
+  for (const c of changed) openEditors.get(c.id)?.set(c.html)
+  toast(`"${ch.title}" alterado pelo MCP. A versão anterior está nos snapshots da cena.`)
+  return `"${ch.title}" alterado (${changed.map(c => c.title).join(', ')}). A versão anterior foi guardada: no Tinteiro, abra a cena → Inspetor → Snapshots para comparar ou restaurar (ficam os ${KEEP_BACKUPS} backups mais recentes do capítulo).`
+}
+
 /** Ferramentas do servidor MCP (electron/mcp.cjs), sobre o livro aberto no app. */
 export async function agentCall(name: string, args: Record<string, unknown>): Promise<string> {
+  await Promise.all([...openEditors.values()].map(e => e.flush())) // o que acabou de ser digitado também conta
   const project = await db.projects.get(((await db.kv.get('lastProject'))?.value as string) || '')
   if (!project) throw new Error('Nenhum livro aberto no Tinteiro. Abra o livro e tente de novo.')
   const nodes = await db.nodes.where('projectId').equals(project.id).toArray(), chapters = chaptersOf(nodes)
@@ -132,6 +160,9 @@ export async function agentCall(name: string, args: Record<string, unknown>): Pr
   const ch = chapters.find(c => c.id === args.capitulo)
   if (!ch) throw new Error('Capítulo não encontrado no livro aberto. Use o id de listar_capitulos.')
   if (name === 'pedir_analise') return buildPrompt(project, nodes, ch, true)
+  const { sceneIds } = chapterText(nodes, ch)
+  if (name === 'ler_capitulo') return JSON.stringify({ titulo: ch.title, regrasDoAutor: project.settings.aiRules || '', cenas: sceneIds.map(id => nodes.find(n => n.id === id)!).map(n => ({ id: n.id, titulo: n.title, html: n.content })) })
+  if (name === 'alterar_texto') return editChapter(ch, sceneIds, args)
   if (name !== 'gravar_analise') throw new Error('Ferramenta desconhecida: ' + name)
   const just = nJust(await analysis(ch.id))
   if (just && args.substituir !== true) throw new Error(`A análise atual de "${ch.title}" tem ${just} justificativa(s) do autor, que seriam perdidas. Pergunte ao autor e só então repita com "substituir": true.`)
@@ -392,7 +423,7 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
     </div>
     <div className="ai-scroll">
       {window.tinteiroNative?.mcpConfig && <details className="ai-item"><summary>Conectar ao Claude ou Antigravity (MCP)</summary>
-        <small className="muted">Conecte uma vez e peça por lá: "analise os capítulos pendentes do Tinteiro". As notas aparecem aqui sozinhas, sem copiar e colar. O Tinteiro precisa estar aberto, com o livro.<br />Claude Code: cole o comando no terminal. Antigravity e Claude Desktop: cole o JSON no arquivo de configuração de servidores MCP e reinicie o programa.</small>
+        <small className="muted">Conecte uma vez e peça por lá: "analise os capítulos pendentes do Tinteiro". As notas aparecem aqui sozinhas, sem copiar e colar. Também dá para pedir mudanças no texto ("no capítulo 3, troque…"): a versão anterior fica nos snapshots da cena, até 10 backups por capítulo. O Tinteiro precisa estar aberto, com o livro.<br />Claude Code: cole o comando no terminal. Antigravity e Claude Desktop: cole o JSON no arquivo de configuração de servidores MCP e reinicie o programa.</small>
         <div className="row wrap"><button onClick={() => copyMcp(true)}>Copiar comando do Claude Code</button><button onClick={() => copyMcp(false)}>Copiar JSON (Antigravity / Claude Desktop)</button></div>
       </details>}
       <details className="ai-item"><summary>Analisar pelo Claude, sem a IA local</summary>

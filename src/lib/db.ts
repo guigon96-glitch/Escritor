@@ -70,6 +70,8 @@ export interface BNode {
   fields: Record<string, string>
   customFields: { name: string; value: string }[]
   image: string
+  /** Prancha do personagem em vários ângulos (a foto da ficha é image). */
+  sheetImage?: string
   pins: Pin[]
   aliases: string
   expanded: boolean
@@ -79,7 +81,8 @@ export interface BNode {
   deleted?: boolean
 }
 
-export interface Snapshot { id: string; projectId: string; nodeId: string; title: string; content: string; createdAt: number; updatedAt: number; deleted?: boolean }
+/** auto: id do capítulo, só nos backups criados antes de uma alteração por MCP (os que são limitados). */
+export interface Snapshot { id: string; projectId: string; nodeId: string; title: string; content: string; createdAt: number; updatedAt: number; deleted?: boolean; auto?: string }
 
 export interface TimelineEvent {
   id: string

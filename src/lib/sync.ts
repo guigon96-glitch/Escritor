@@ -75,7 +75,7 @@ export async function importAsCopy(b: Bundle): Promise<string> {
       characterIds: n.characterIds.map(m), locationIds: n.locationIds.map(m), trashedFrom: n.trashedFrom ? m(n.trashedFrom) : n.trashedFrom,
       pins: n.pins.map(p => ({ ...p, nodeId: p.nodeId ? m(p.nodeId) : p.nodeId })), updatedAt: t
     })))
-    await db.snapshots.bulkAdd(b.snapshots.map(s => ({ ...s, id: uid(), projectId: pid, nodeId: m(s.nodeId) })))
+    await db.snapshots.bulkAdd(b.snapshots.map(s => ({ ...s, id: uid(), projectId: pid, nodeId: m(s.nodeId), ...(s.auto ? { auto: m(s.auto) } : {}) })))
     await db.events.bulkAdd(b.events.map(e => ({ ...e, id: uid(), projectId: pid, nodeIds: e.nodeIds.map(m), characterIds: e.characterIds.map(m), locationIds: e.locationIds.map(m) })))
     await db.relationships.bulkAdd(b.relationships.map(r => ({ ...r, id: uid(), projectId: pid, from: m(r.from), to: m(r.to) })))
     await db.stats.bulkAdd(b.stats.map(s => ({ ...s, id: `${pid}:${s.date}`, projectId: pid })))
