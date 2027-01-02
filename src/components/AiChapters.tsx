@@ -7,6 +7,7 @@ import { LLMError, extractJSON, streamChat } from '../lib/llm'
 import { chunks, hash, hygiene, over, proseMetrics, type Metric } from '../lib/prose'
 import { entitiesIn, syncEntities, templateOf } from '../lib/entities'
 import { KEEP_BACKUPS, applyEdit, cleanSceneHtml, openEditors, staleBackups, type Edit } from '../lib/edits'
+import { gravarFoto, listarFichas } from '../lib/fotos'
 import { LazyText, Progress, toast } from './ui'
 
 // O que cada nota mede (vai no prompt e aparece para o autor).
@@ -163,6 +164,8 @@ export async function agentCall(name: string, args: Record<string, unknown>): Pr
     const a = await analysis(ch.id), { scenes, text } = chapterText(nodes, ch)
     return { id: ch.id, titulo: ch.title, palavras: proseMetrics(text, scenes).words, analise: !a ? 'sem análise' : a.hash === hash(text) ? 'em dia' : 'texto mudou', nota: a && geral(a), justificativas: nJust(a) }
   })) })
+  if (name === 'listar_lugares_e_objetos') return JSON.stringify({ livro: project.title, genero: project.genre, fichas: listarFichas(nodes) })
+  if (name === 'gravar_foto') { const r = await gravarFoto(nodes, args); toast(r); return r }
   const ch = chapters.find(c => c.id === args.capitulo)
   if (!ch) throw new Error('Capítulo não encontrado no livro aberto. Use o id de listar_capitulos.')
   if (name === 'pedir_analise') return buildPrompt(project, nodes, ch, true)
@@ -429,7 +432,7 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
     </div>
     <div className="ai-scroll">
       {window.tinteiroNative?.mcpConfig && <details className="ai-item"><summary>Conectar ao Claude ou Antigravity (MCP)</summary>
-        <small className="muted">Conecte uma vez e peça por lá: "analise os capítulos pendentes do Tinteiro". As notas aparecem aqui sozinhas, sem copiar e colar. Também dá para pedir mudanças no texto ("no capítulo 3, troque…"): a versão anterior fica em Versões, no painel da direita, até 10 backups por capítulo. O Tinteiro precisa estar aberto, com o livro.<br />Claude Code: cole o comando no terminal. Antigravity e Claude Desktop: cole o JSON no arquivo de configuração de servidores MCP e reinicie o programa.</small>
+        <small className="muted">Conecte uma vez e peça por lá: "analise os capítulos pendentes do Tinteiro". As notas aparecem aqui sozinhas, sem copiar e colar. Também dá para pedir mudanças no texto ("no capítulo 3, troque…"): a versão anterior fica em Versões, no painel da direita, até 10 backups por capítulo. Num programa que gera imagens, como o Antigravity, peça: "crie as fotos dos lugares e objetos sem foto e grave no Tinteiro". O Tinteiro precisa estar aberto, com o livro.<br />Claude Code: cole o comando no terminal. Antigravity e Claude Desktop: cole o JSON no arquivo de configuração de servidores MCP e reinicie o programa.</small>
         <div className="row wrap"><button onClick={() => copyMcp(true)}>Copiar comando do Claude Code</button><button onClick={() => copyMcp(false)}>Copiar JSON (Antigravity / Claude Desktop)</button></div>
       </details>}
       <details className="ai-item"><summary>Analisar pelo Claude, sem a IA local</summary>
