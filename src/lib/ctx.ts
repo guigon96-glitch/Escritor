@@ -3,8 +3,10 @@ import type { Editor } from '@tiptap/react'
 import type { BNode, Project } from './db'
 
 export type FolderView = 'corkboard' | 'outliner' | 'scrivenings' | 'kanban'
-export type Tool = null | 'timeline' | 'relations' | 'stats' | 'compile' | 'search' | 'names' | 'settings' | 'backups' | 'grid' | 'structure' | 'style'
-export const PANE_TOOLS: Tool[] = ['timeline', 'relations', 'stats', 'grid', 'structure', 'style']
+export type PanelTab = 'info' | 'ia' | 'versoes' | 'notas'
+export type AiTab = 'chat' | 'fichas' | 'capitulos' | 'regras'
+export type Tool = null | 'home' | 'timeline' | 'relations' | 'stats' | 'compile' | 'search' | 'names' | 'settings' | 'backups' | 'grid' | 'structure' | 'style'
+export const PANE_TOOLS: Tool[] = ['home', 'timeline', 'relations', 'stats', 'grid', 'structure', 'style']
 
 export interface WS {
   project: Project
@@ -22,6 +24,10 @@ export interface WS {
   trashNode: (id: string) => Promise<void>
   recordWords: () => void
   openSearch: (q: string) => void
+  /** Abre o painel da direita numa aba. */
+  openPanel: (tab: PanelTab, ai?: AiTab) => void
+  /** Espaço na barra do topo para os botões do editor aberto. */
+  topSlot: HTMLElement | null
   searchQuery: string
   /** Editor da cena aberta (o painel de IA lê a seleção dele; nunca escreve). */
   editorRef: { current: Editor | null }

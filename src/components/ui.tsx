@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 export function Modal({ title, onClose, children, wide, footer }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode }) {
   useEffect(() => {
@@ -78,20 +78,24 @@ export function Toaster() {
   return <div className="toaster">{items.map(i => <div key={i.id} className={'toast ' + i.kind}>{i.m}</div>)}</div>
 }
 
-export function Menu({ x, y, items, onClose }: { x: number; y: number; items: ({ label: string; onClick: () => void; danger?: boolean } | '-')[]; onClose: () => void }) {
+export function Menu({ x, y, items, onClose }: { x: number; y: number; items: ({ label: string; onClick: () => void; danger?: boolean; icon?: ReactNode } | '-')[]; onClose: () => void }) {
   useEffect(() => {
     const c = () => onClose()
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    setTimeout(() => window.addEventListener('click', c), 0)
+    const t = setTimeout(() => window.addEventListener('click', c), 0)
     window.addEventListener('blur', c)
     window.addEventListener('keydown', k)
-    return () => { window.removeEventListener('click', c); window.removeEventListener('blur', c); window.removeEventListener('keydown', k) }
+    return () => { clearTimeout(t); window.removeEventListener('click', c); window.removeEventListener('blur', c); window.removeEventListener('keydown', k) }
   }, [onClose])
-  const left = Math.min(x, window.innerWidth - 230)
-  const top = Math.min(y, window.innerHeight - items.length * 34 - 16)
-  return <div className="menu" style={{ left, top }}>
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { // cabe na tela mesmo aberto perto da borda
+    const el = ref.current!, r = el.getBoundingClientRect()
+    el.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + 'px'
+    el.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) + 'px'
+  }, [x, y, items.length])
+  return <div ref={ref} className="menu" style={{ left: 0, top: 0 }}>
     {items.map((it, i) => it === '-' ? <hr key={i} /> :
-      <button key={i} className={it.danger ? 'danger-text' : ''} onClick={() => { onClose(); it.onClick() }}>{it.label}</button>)}
+      <button key={i} className={it.danger ? 'danger-text' : ''} onClick={() => { onClose(); it.onClick() }}>{it.icon}{it.label}</button>)}
   </div>
 }
 
@@ -105,11 +109,11 @@ export function TagInput({ value, onChange, placeholder }: { value: string[]; on
   </div>
 }
 
-export function MultiPick({ options, value, onChange, placeholder }: { options: { id: string; title: string }[]; value: string[]; onChange: (v: string[]) => void; placeholder: string }) {
+export function MultiPick({ options, value, onChange, placeholder }: { options: { id: string; title: string; image?: string }[]; value: string[]; onChange: (v: string[]) => void; placeholder: string }) {
   const sel = options.filter(o => value.includes(o.id))
   const rest = options.filter(o => !value.includes(o.id))
   return <div className="tags">
-    {sel.map(o => <span key={o.id} className="tag">{o.title}<button onClick={() => onChange(value.filter(x => x !== o.id))} aria-label="remover">×</button></span>)}
+    {sel.map(o => <span key={o.id} className="tag">{o.image && <img className="bn-thumb" src={o.image} alt="" />}{o.title}<button onClick={() => onChange(value.filter(x => x !== o.id))} aria-label="remover">×</button></span>)}
     {options.length === 0 && <span className="muted" style={{ padding: '0 6px', fontSize: 13 }}>nada cadastrado ainda</span>}
     {rest.length > 0 && <select value="" onChange={e => e.target.value && onChange([...value, e.target.value])}>
       <option value="">{placeholder}</option>

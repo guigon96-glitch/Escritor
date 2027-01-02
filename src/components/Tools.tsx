@@ -9,6 +9,7 @@ import { PlotGrid, StructureView } from './Planning'
 import StyleAnalysis from './StyleAnalysis'
 import RelationMap from './RelationMap'
 import Stats from './Stats'
+import Dashboard from './Dashboard'
 import Compile from './Compile'
 import Search from './Search'
 import DriveSetup from './DriveSetup'
@@ -21,6 +22,7 @@ export default function Tools() {
   const { tool, setTool, searchQuery } = useWS()
   const close = () => setTool(null)
   switch (tool) {
+    case 'home': return <Dashboard />
     case 'timeline': return <Timeline />
     case 'relations': return <RelationMap />
     case 'stats': return <Stats />

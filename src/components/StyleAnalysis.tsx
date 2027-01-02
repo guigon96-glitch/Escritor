@@ -78,7 +78,7 @@ export default function StyleAnalysis() {
 
   return <div className="style-view">
     <div className="fv-head">
-      <div><h2>🔬 Análise de estilo</h2><span className="muted">Repetições, ritmo das frases e equilíbrio entre diálogo e narração. Toque numa palavra para encontrá-la no texto.</span></div>
+      <div><h2>Análise de estilo</h2><span className="muted">Repetições, ritmo das frases e equilíbrio entre diálogo e narração. Toque numa palavra para encontrá-la no texto.</span></div>
       <select value={scope} onChange={e => setScope(e.target.value)}>
         <option value="all">Manuscrito inteiro</option>
         {chapters.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}

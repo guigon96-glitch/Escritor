@@ -1,9 +1,8 @@
-import { useState } from 'react'
 import AiWriter from './AiWriter'
 import AiSync from './AiSync'
 import AiChapters from './AiChapters'
 import { db, now } from '../lib/db'
-import { useWS } from '../lib/ctx'
+import { useWS, type AiTab } from '../lib/ctx'
 import { LazyText } from './ui'
 
 const RULES_HINT = `Exemplos do que escrever aqui:
@@ -45,19 +44,14 @@ function Rules() {
   </div>
 }
 
-/** Painel de IA ao lado do texto (como a Consulta). As duas abas ficam montadas para não perder a conversa. */
-export default function AiPanel({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<'chat' | 'fichas' | 'capitulos' | 'regras'>('chat')
+/** Aba IA do painel da direita. As seções ficam montadas para não perder a conversa. */
+export default function AiPanel({ tab, setTab }: { tab: AiTab; setTab: (t: AiTab) => void }) {
   return <div className="ai-panel">
     <div className="browser-bar">
-      <div className="seg" role="tablist">
-        <button role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>💬 Chat</button>
-        <button role="tab" aria-selected={tab === 'fichas'} className={tab === 'fichas' ? 'on' : ''} onClick={() => setTab('fichas')}>🔄 Fichas</button>
-        <button role="tab" aria-selected={tab === 'capitulos'} className={tab === 'capitulos' ? 'on' : ''} onClick={() => setTab('capitulos')}>🔍 Capítulos</button>
-        <button role="tab" aria-selected={tab === 'regras'} className={tab === 'regras' ? 'on' : ''} onClick={() => setTab('regras')}>📜 Regras</button>
+      <div className="seg" role="tablist" aria-label="Seções da IA">
+        {([['chat', 'Chat'], ['fichas', 'Fichas'], ['capitulos', 'Capítulos'], ['regras', 'Regras']] as [AiTab, string][]).map(([k, l]) =>
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
-      <span style={{ flex: 1 }} />
-      <button type="button" title="Fechar IA" onClick={onClose}>✕</button>
     </div>
     <div style={{ display: tab === 'chat' ? 'contents' : 'none' }}><AiWriter /></div>
     <div style={{ display: tab === 'fichas' ? 'contents' : 'none' }}><AiSync /></div>

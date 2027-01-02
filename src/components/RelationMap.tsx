@@ -82,7 +82,7 @@ export default function RelationMap() {
 
   return <div className="relmap">
     <div className="fv-head">
-      <div><h2>🕸 Mapa de relações</h2><span className="muted">Arraste os personagens para organizar. Clique para abrir a ficha.</span></div>
+      <div><h2>Mapa de relações</h2><span className="muted">Arraste os personagens para organizar. Clique para abrir a ficha.</span></div>
       <label className="inline"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> mostrar também quem não tem relações ({chars.length - related.size})</label>
       <button onClick={async () => { await db.kv.delete(key); setNonce(n => n + 1) }} title="Recalcular a posição de todos">↺ Reorganizar</button>
       <div className="legend">

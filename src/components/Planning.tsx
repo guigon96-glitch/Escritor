@@ -28,10 +28,10 @@ export function PlotGrid() {
 
   return <div className="plotgrid-view">
     <div className="fv-head">
-      <div><h2>🧵 Grade de enredo</h2><span className="muted">Linhas narrativas (subtramas) × capítulos. Veja onde cada fio aparece e onde some por tempo demais.</span></div>
+      <div><h2>Grade de enredo</h2><span className="muted">Linhas narrativas (subtramas) × capítulos. Veja onde cada fio aparece e onde some por tempo demais.</span></div>
       <button className="primary" onClick={addThread}>＋ Linha narrativa</button>
     </div>
-    {threads.length === 0 && <div className="empty">Crie suas linhas narrativas (trama principal, subtramas, arcos de personagem, mistérios). Depois toque em ＋ nas células para ligar cenas a elas — ou use o campo “Linhas narrativas” no Inspetor.</div>}
+    {threads.length === 0 && <div className="empty">Crie suas linhas narrativas (trama principal, subtramas, arcos de personagem, mistérios). Depois toque em ＋ nas células para ligar cenas a elas — ou use o painel da direita, aba Cena.</div>}
     <div className="pg-wrap">
       <div className="pg" style={{ gridTemplateColumns: `minmax(190px, 230px) repeat(${chapters.length}, minmax(150px, 1fr))` }}>
         <div className="pg-corner" />
@@ -137,7 +137,7 @@ export function StructureView() {
 
   return <div className="structure-view">
     <div className="fv-head">
-      <div><h2>🏛 Estrutura narrativa</h2><span className="muted">Compare onde cada batida deveria cair com onde ela está no seu manuscrito.</span></div>
+      <div><h2>Estrutura narrativa</h2><span className="muted">Compare onde cada batida deveria cair com onde ela está no seu manuscrito.</span></div>
       <div className="row wrap">
         <select value={tpl} onChange={e => setTpl(e.target.value)}>{STRUCTURES.map(x => <option key={x.key} value={x.key}>{x.name}</option>)}</select>
         <select value={base} onChange={e => setBase(e.target.value as 'atual' | 'meta')}>

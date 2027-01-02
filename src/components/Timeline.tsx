@@ -43,7 +43,7 @@ export default function Timeline() {
 
   return <div className="timeline-view">
     <div className="fv-head">
-      <div><h2>🕰 Linha do tempo</h2><span className="muted">A cronologia da história (não a ordem do livro). Use para flashbacks, idades e eventos do passado.</span></div>
+      <div><h2>Linha do tempo</h2><span className="muted">A cronologia da história (não a ordem do livro). Use para flashbacks, idades e eventos do passado.</span></div>
       <div className="row wrap">
         <select value={who} onChange={e => setWho(e.target.value)}><option value="">Todos os personagens</option>{chars.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select>
         <div className="seg">
@@ -83,7 +83,7 @@ export default function Timeline() {
       })}
     </div>}
     {view === 'vertical' && showScenes && datedScenes.length > 0 && <>
-      <h3 className="group-title">Cenas com “data na história” (pelo Inspetor)</h3>
+      <h3 className="group-title">Cenas com “data na história” (preenchida no painel da cena)</h3>
       <table className="outliner"><tbody>
         {datedScenes.map(s => <tr key={s.id}><td style={{ width: 200 }}><b>{s.storyDate}</b></td><td><button className="linkish" onClick={() => select(s.id)}>{s.title}</button></td><td className="muted">{s.synopsis}</td></tr>)}
       </tbody></table>

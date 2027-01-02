@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useEditor, EditorContent, type Editor as TEditor } from '@tiptap/react'
+import { BubbleMenu } from '@tiptap/react/menus'
+import { AArrowDown, AArrowUp, AlignCenter, AlignJustify, AlignLeft, Asterisk, Bold, Contact, Highlighter, Italic, List, Maximize, Minimize, Minus, Pilcrow, Quote, Redo2, Scissors, Sparkles, Square, Strikethrough, TextSearch, Type, Underline, Undo2, Volume2 } from 'lucide-react'
 import StarterKit from '@tiptap/starter-kit'
 import TextAlign from '@tiptap/extension-text-align'
 import Highlight from '@tiptap/extension-highlight'
@@ -41,7 +44,7 @@ function ReadAloud({ editor }: { editor: TEditor }) {
     setOn(true)
   }
   const stop = () => { speechSynthesis.cancel(); setOn(false) }
-  return <button className={on ? 'on' : ''} title={on ? 'Parar leitura' : 'Ler em voz alta (o trecho selecionado ou a cena inteira)'} onMouseDown={e => e.preventDefault()} onClick={on ? stop : start}>{on ? '⏹' : '🔊'}</button>
+  return <button className={on ? 'on' : ''} title={on ? 'Parar leitura' : 'Ler em voz alta (o trecho selecionado ou a cena inteira)'} onMouseDown={e => e.preventDefault()} onClick={on ? stop : start}>{on ? <Square size={16} aria-hidden /> : <Volume2 size={16} aria-hidden />}<span>{on ? 'Parar' : 'Ouvir'}</span></button>
 }
 
 /* ---------- search helpers ---------- */
@@ -145,6 +148,7 @@ export default function Editor({ node }: { node: BNode }) {
   const saveTimer = useRef<number>(0)
   const pending = useRef<string | null>(null)
   const saving = useRef<Promise<unknown>>(Promise.resolve())
+  const [format, setFormat] = useState(false)
   const [finding, setFinding] = useState(false)
   const [words, setWords] = useState(0)
   const [selWords, setSelWords] = useState(0)
@@ -286,53 +290,70 @@ export default function Editor({ node }: { node: BNode }) {
 
   if (!editor) return null
   const today_ = todayStat ? Math.max(0, todayStat.endWords - todayStat.startWords) : 0
-  const btn = (label: string, active: boolean, onClick: () => void, title?: string) =>
-    <button className={active ? 'on' : ''} title={title} onMouseDown={e => e.preventDefault()} onClick={onClick}>{label}</button>
+  const btn = (label: React.ReactNode, active: boolean, onClick: () => void, title: string) =>
+    <button className={active ? 'on' : ''} title={title} aria-label={title} aria-pressed={active} onMouseDown={e => e.preventDefault()} onClick={onClick}>{label}</button>
+  const act = (icon: React.ReactNode, label: string, active: boolean, onClick: () => void, title?: string) =>
+    <button className={'fmt-act' + (active ? ' on' : '')} title={title} onMouseDown={e => e.preventDefault()} onClick={onClick}>{icon}{label}</button>
+  const povNode = node.pov ? nodes.find(n => n.id === node.pov) : undefined
+  const label = project.labels.find(l => l.id === node.labelId)
   const blockType = editor.isActive('heading', { level: 1 }) ? 'h1' : editor.isActive('heading', { level: 2 }) ? 'h2' : editor.isActive('heading', { level: 3 }) ? 'h3' : 'p'
 
   const popNode = pop ? nodes.find(n => n.id === pop.id) : undefined
 
   return <div className={'editor-wrap' + (codexOn ? ' codex-on' : '') + (s.indent ? ' indent' : '') + (focusPara ? ' focus-para' : '')} style={style}>
-    <div className="ed-toolbar">
-      {btn('↶', false, () => editor.chain().focus().undo().run(), 'Desfazer (Ctrl+Z)')}
-      {btn('↷', false, () => editor.chain().focus().redo().run(), 'Refazer (Ctrl+Y)')}
-      <select value={blockType} onChange={e => {
+    {ws.topSlot && createPortal(<>
+      {btn(<Undo2 size={18} aria-hidden />, false, () => editor.chain().focus().undo().run(), 'Desfazer (Ctrl+Z)')}
+      <span className="wide-only">{btn(<Redo2 size={18} aria-hidden />, false, () => editor.chain().focus().redo().run(), 'Refazer (Ctrl+Y)')}</span>
+      {btn(<Type size={18} aria-hidden />, format, () => setFormat(f => !f), 'Formatação e ferramentas do texto')}
+      {btn(<TextSearch size={18} aria-hidden />, finding, () => setFinding(f => !f), 'Buscar e substituir nesta cena (Ctrl+F)')}
+    </>, ws.topSlot)}
+    {format && !composition && <><div className="fmt-back" onClick={() => setFormat(false)} /><div className="fmt" role="dialog" aria-label="Formatação">
+      <select aria-label="Tipo de parágrafo" value={blockType} onChange={e => {
         const v = e.target.value
         const c = editor.chain().focus()
         if (v === 'p') c.setParagraph().run(); else c.setHeading({ level: +v[1] as 1 | 2 | 3 }).run()
       }}>
         <option value="p">Parágrafo</option><option value="h1">Título 1</option><option value="h2">Título 2</option><option value="h3">Título 3</option>
       </select>
-      <span className="sep" />
-      {btn('B', editor.isActive('bold'), () => editor.chain().focus().toggleBold().run(), 'Negrito (Ctrl+B)')}
-      {btn('I', editor.isActive('italic'), () => editor.chain().focus().toggleItalic().run(), 'Itálico (Ctrl+I)')}
-      {btn('U', editor.isActive('underline'), () => editor.chain().focus().toggleUnderline().run(), 'Sublinhado (Ctrl+U)')}
-      {btn('S̶', editor.isActive('strike'), () => editor.chain().focus().toggleStrike().run(), 'Tachado')}
-      {btn('🖍', editor.isActive('highlight'), () => editor.chain().focus().toggleHighlight({ color: '#ffe58a' }).run(), 'Anotação: texto marcado é uma nota sua e NÃO sai na exportação')}
-      <span className="sep" />
-      {btn('⯇', editor.isActive({ textAlign: 'left' }), () => editor.chain().focus().setTextAlign('left').run(), 'Alinhar à esquerda')}
-      {btn('☰', editor.isActive({ textAlign: 'center' }), () => editor.chain().focus().setTextAlign('center').run(), 'Centralizar')}
-      {btn('▤', editor.isActive({ textAlign: 'justify' }), () => editor.chain().focus().setTextAlign('justify').run(), 'Justificar')}
-      <span className="sep" />
-      {btn('•', editor.isActive('bulletList'), () => editor.chain().focus().toggleBulletList().run(), 'Lista')}
-      {btn('“”', editor.isActive('blockquote'), () => editor.chain().focus().toggleBlockquote().run(), 'Citação')}
-      {btn('—', false, () => editor.chain().focus().insertContent('— ').run(), 'Travessão de diálogo (ou digite "- " no início do parágrafo)')}
-      {btn('⁂', false, () => editor.chain().focus().insertContent(`<p style="text-align:center">${s.sceneSeparator}</p><p></p>`).run(), 'Separador de cena')}
-      <span className="sep" />
-      {btn('🔍', finding, () => setFinding(f => !f), 'Buscar e substituir (Ctrl+F)')}
-      {btn('✂', false, splitHere, 'Dividir: o texto a partir do cursor vira uma nova cena')}
-      <ReadAloud editor={editor} />
-      <span className="sep" />
-      {btn('A−', false, () => setSetting({ fontSize: Math.max(12, s.fontSize - 1) }), 'Diminuir fonte')}
-      {btn('A+', false, () => setSetting({ fontSize: Math.min(32, s.fontSize + 1) }), 'Aumentar fonte')}
-      {btn('📇', codexOn, () => { setCodexOn(!codexOn); setSetting({ codex: !codexOn }) }, 'Destacar nomes de personagens e do mundo (toque no nome para ver a ficha)')}
-      {btn('◐', focusPara, () => setFocusPara(f => !f), 'Foco no parágrafo: esmaece o resto do texto')}
-      {btn(composition ? '⤡' : '⤢', composition, () => setComposition(!composition), 'Modo composição / tela cheia (F11)')}
-    </div>
+      <div className="fmt-row">
+        {btn(<Bold size={18} aria-hidden />, editor.isActive('bold'), () => editor.chain().focus().toggleBold().run(), 'Negrito (Ctrl+B)')}
+        {btn(<Italic size={18} aria-hidden />, editor.isActive('italic'), () => editor.chain().focus().toggleItalic().run(), 'Itálico (Ctrl+I)')}
+        {btn(<Underline size={18} aria-hidden />, editor.isActive('underline'), () => editor.chain().focus().toggleUnderline().run(), 'Sublinhado (Ctrl+U)')}
+        {btn(<Strikethrough size={18} aria-hidden />, editor.isActive('strike'), () => editor.chain().focus().toggleStrike().run(), 'Tachado')}
+      </div>
+      <div className="fmt-row">
+        {btn(<AlignLeft size={18} aria-hidden />, editor.isActive({ textAlign: 'left' }), () => editor.chain().focus().setTextAlign('left').run(), 'Alinhar à esquerda')}
+        {btn(<AlignCenter size={18} aria-hidden />, editor.isActive({ textAlign: 'center' }), () => editor.chain().focus().setTextAlign('center').run(), 'Centralizar')}
+        {btn(<AlignJustify size={18} aria-hidden />, editor.isActive({ textAlign: 'justify' }), () => editor.chain().focus().setTextAlign('justify').run(), 'Justificar')}
+        {btn(<List size={18} aria-hidden />, editor.isActive('bulletList'), () => editor.chain().focus().toggleBulletList().run(), 'Lista')}
+        {btn(<Quote size={18} aria-hidden />, editor.isActive('blockquote'), () => editor.chain().focus().toggleBlockquote().run(), 'Citação')}
+      </div>
+      <div className="fmt-row">
+        {btn(<AArrowDown size={18} aria-hidden />, false, () => setSetting({ fontSize: Math.max(12, s.fontSize - 1) }), 'Diminuir fonte')}
+        <span className="muted">{s.fontSize} px</span>
+        {btn(<AArrowUp size={18} aria-hidden />, false, () => setSetting({ fontSize: Math.min(32, s.fontSize + 1) }), 'Aumentar fonte')}
+        {btn(<Redo2 size={18} aria-hidden />, false, () => editor.chain().focus().redo().run(), 'Refazer (Ctrl+Y)')}
+      </div>
+      <hr />
+      {act(<Minus size={16} aria-hidden />, 'Travessão de diálogo', false, () => editor.chain().focus().insertContent('— ').run(), 'Ou digite "- " no início do parágrafo')}
+      {act(<Asterisk size={16} aria-hidden />, 'Separador de cena', false, () => editor.chain().focus().insertContent(`<p style="text-align:center">${s.sceneSeparator}</p><p></p>`).run())}
+      {act(<Scissors size={16} aria-hidden />, 'Dividir a cena no cursor', false, () => { setFormat(false); splitHere() }, 'O texto a partir do cursor vira uma nova cena')}
+      <hr />
+      {act(<Contact size={16} aria-hidden />, 'Destacar nomes das fichas', codexOn, () => { setCodexOn(!codexOn); setSetting({ codex: !codexOn }) }, 'Toque num nome do texto para ver a ficha')}
+      {act(<Pilcrow size={16} aria-hidden />, 'Foco no parágrafo', focusPara, () => setFocusPara(f => !f), 'Esmaece o resto do texto')}
+      <p className="muted">{fmt(editor.storage.characterCount.characters())} caracteres · {readingTime(words)} de leitura</p>
+    </div></>}
+    <BubbleMenu editor={editor} className="bubble" options={{ placement: 'top', offset: 8 }}>
+      {btn(<Bold size={16} aria-hidden />, editor.isActive('bold'), () => editor.chain().focus().toggleBold().run(), 'Negrito (Ctrl+B)')}
+      {btn(<Italic size={16} aria-hidden />, editor.isActive('italic'), () => editor.chain().focus().toggleItalic().run(), 'Itálico (Ctrl+I)')}
+      {btn(<><Highlighter size={16} aria-hidden />Marcar</>, editor.isActive('highlight'), () => editor.chain().focus().toggleHighlight({ color: '#ffe58a' }).run(), 'Marcar como anotação: o texto marcado é uma nota sua e NÃO sai na exportação')}
+      {!composition && btn(<><Sparkles size={16} aria-hidden />Pedir à IA</>, false, () => ws.openPanel('ia', 'chat'), 'Abrir a IA com o trecho selecionado')}
+    </BubbleMenu>
     {finding && <FindBar editor={editor} onClose={() => setFinding(false)} />}
     <div className="ed-scroll" onClick={e => { if (e.target === e.currentTarget) editor.commands.focus('end', { scrollIntoView: false }) }}>
       <div className="page">
         <input className="doc-title" value={node.title} onChange={e => updateNode(node.id, { title: e.target.value })} placeholder="Título" />
+        {role === 'manuscript' && (node.status || povNode) && <p className="doc-meta">{label && <span className="dot" style={{ background: label.color }} title={label.name} />}{[node.status, povNode && `visão de ${povNode.title}`].filter(Boolean).join(' · ')}</p>}
         <div onClick={e => {
           const el = (e.target as HTMLElement).closest<HTMLElement>('.codex')
           if (!el) { setPop(null); return }
@@ -352,10 +373,12 @@ export default function Editor({ node }: { node: BNode }) {
     </div>
     <div className="statusbar">
       <span><b>{fmt(words)}</b> palavras{selWords ? ` (${fmt(selWords)} selecionadas)` : ''}</span>
-      <span className="muted">{fmt(editor.storage.characterCount.characters())} caracteres · {readingTime(words)} de leitura</span>
       {node.wordTarget > 0 && <span className="st-target">Meta da cena <Progress value={words} max={node.wordTarget} /> {Math.round(words / node.wordTarget * 100)}%</span>}
       <span className="st-target">Hoje: {fmt(today_)}/{fmt(project.sessionGoal)} <Progress value={today_} max={project.sessionGoal} /></span>
+      <span className="grow" />
+      <ReadAloud editor={editor} />
       <Sprint words={words} />
+      <button onClick={() => setComposition(!composition)} title={(composition ? 'Sair do foco' : 'Tela só com o texto') + ' (F11)'}>{composition ? <Minimize size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}<span>{composition ? 'Sair' : 'Foco'}</span></button>
     </div>
   </div>
 }

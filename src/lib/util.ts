@@ -1,4 +1,4 @@
-import { db, type BNode, type RootRole } from './db'
+import { db, type BNode, type RootRole, type StatDay } from './db'
 
 export function htmlToText(html: string): string {
   if (!html) return ''
@@ -55,6 +55,16 @@ export async function manuscriptWords(projectId: string): Promise<number> {
   const ms = rootByRole(all, 'manuscript')
   if (!ms) return 0
   return descendants(all, ms.id).filter(n => n.kind === 'text').reduce((s, n) => s + wordsOf(n), 0)
+}
+
+/** Palavras escritas em cada um dos últimos n dias; o último é hoje. */
+export function lastDays(stats: StatDay[], n: number) {
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() - (n - 1 - i))
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const s = stats.find(x => x.date === k)
+    return { k, d, w: s ? Math.max(0, s.endWords - s.startWords) : 0 }
+  })
 }
 
 export function fmt(n: number) { return n.toLocaleString('pt-BR') }

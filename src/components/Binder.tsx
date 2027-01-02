@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight, Ellipsis, Plus } from 'lucide-react'
 import { db, now, uid, type BNode, type RootRole } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { childrenOf, descendants, roleOf, wordsOf, fmt } from '../lib/util'
 import { WORLD_TEMPLATES, templateFor } from '../lib/templates'
+import { Avatar, NodeIcon } from './icons'
 import { Confirm, Menu, Modal } from './ui'
 
 const ROOT_ICON: Record<RootRole, string> = { manuscript: '📖', characters: '👥', world: '🌍', timeline: '🕰', research: '🔬', notes: '🗒', trash: '🗑' }
@@ -20,7 +22,9 @@ export function nodeIcon(n: BNode, role?: RootRole): string {
 
 type DropPos = 'before' | 'after' | 'inside'
 
-export default function Binder() {
+const SECTION_ROOTS: Record<'write' | 'people' | 'world', RootRole[]> = { write: ['manuscript', 'research', 'notes', 'trash'], people: ['characters', 'trash'], world: ['world', 'trash'] }
+
+export default function Binder({ section }: { section: 'write' | 'people' | 'world' }) {
   const { nodes, byId, selectedId, select, addNode, trashNode, project } = useWS()
   const [menu, setMenu] = useState<{ x: number; y: number; node: BNode } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -32,6 +36,15 @@ export default function Binder() {
   const [moving, setMoving] = useState<BNode | null>(null)
 
   const roots = nodes.filter(n => n.kind === 'root' && n.role !== 'timeline').sort((a, b) => a.order - b.order)
+  const shown = roots.filter(r => SECTION_ROOTS[section].includes(r.role!))
+  const words = useMemo(() => {
+    const m = new Map<string, number>()
+    const sum = (n: BNode): number => { const t = (n.kind === 'text' ? wordsOf(n) : 0) + childrenOf(nodes, n.id).reduce((s, c) => s + sum(c), 0); m.set(n.id, t); return t }
+    const ms = nodes.find(n => n.kind === 'root' && n.role === 'manuscript')
+    if (ms) sum(ms)
+    return m
+  }, [nodes])
+  const manuscript = roots.find(r => r.role === 'manuscript')
   const labelColor = (id: string) => project.labels.find(l => l.id === id)?.color
 
   const sel = selectedId ? byId.get(selectedId) : undefined
@@ -113,7 +126,7 @@ export default function Binder() {
 
   const destroy = async (ids: string[]) => {
     // tombstones so the deletion syncs to other devices
-    await db.nodes.bulkUpdate(ids.map(id => ({ key: id, changes: { deleted: true, content: '', image: '', sheetImage: '', updatedAt: now() } })))
+    await db.nodes.bulkUpdate(ids.map(id => ({ key: id, changes: { deleted: true, content: '', image: '', sheetImage: '', imageFull: '', updatedAt: now() } })))
   }
 
   const menuItems = (n: BNode) => {
@@ -169,7 +182,7 @@ export default function Binder() {
     const lc = labelColor(n.labelId)
     return <li key={n.id}>
       <div
-        className={'bn' + (n.id === selectedId ? ' sel' : '') + (n.kind === 'root' ? ' root' : '') + (drop?.id === n.id ? ' drop-' + drop.pos : '')}
+        className={'bn' + (n.id === selectedId ? ' sel' : '') + (n.kind === 'root' ? ' root' : n.kind === 'folder' ? ' folder' : '') + (drop?.id === n.id ? ' drop-' + drop.pos : '')}
         style={{ paddingLeft: 6 + depth * 14 }}
         draggable={n.kind !== 'root' && renaming !== n.id}
         onDragStart={e => { setDrag(n.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.id) }}
@@ -182,38 +195,45 @@ export default function Binder() {
         onContextMenu={e => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, node: n }) }}
       >
         {n.kind !== 'root' && kids.length > 0
-          ? <button className="tw" onClick={e => { e.stopPropagation(); db.nodes.update(n.id, { expanded: !n.expanded }) }}>{n.expanded ? '▾' : '▸'}</button>
+          ? <button className="tw" aria-label={n.expanded ? 'Recolher' : 'Expandir'} onClick={e => { e.stopPropagation(); db.nodes.update(n.id, { expanded: !n.expanded }) }}>{n.expanded ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}</button>
           : <span className="tw" />}
-        {n.kind === 'character' && n.image ? <img className="bn-thumb" src={n.image} alt="" /> : <span className="bn-ic">{nodeIcon(n, role)}</span>}
+        {n.kind === 'character' || (n.kind === 'world' && n.image) ? <Avatar n={n} /> : role === 'manuscript' && n.kind === 'text' ? <span className="dot" style={{ background: lc || 'var(--line)' }} /> : role === 'manuscript' && n.kind === 'folder' ? null : <span className="bn-ic"><NodeIcon n={n} /></span>}
         {renaming === n.id
           ? <input className="bn-rename" autoFocus defaultValue={n.title} onClick={e => e.stopPropagation()}
             onBlur={e => { db.nodes.update(n.id, { title: e.target.value.trim() || n.title, updatedAt: now() }); setRenaming(null) }}
             onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setRenaming(null) }} />
           : <span className="bn-title">{n.title}</span>}
-        {lc && <span className="dot" style={{ background: lc }} />}
-        {n.kind === 'text' && role === 'manuscript' && <span className="bn-wc">{fmt(wordsOf(n))}</span>}
-        {n.kind === 'root' && n.role !== 'trash' && <button className="bn-add" title="Adicionar" onClick={e => {
+        {lc && !(role === 'manuscript' && n.kind === 'text') && <span className="dot" style={{ background: lc }} />}
+        {role === 'manuscript' && n.kind !== 'root' && <span className="bn-wc">{fmt(words.get(n.id) || 0)}</span>}
+        {n.kind === 'character' && role === 'characters' && n.fields.role && <span className="bn-wc">{n.fields.role}</span>}
+        {n.kind === 'root' && n.role !== 'trash' && <button className="bn-add" title="Adicionar" aria-label="Adicionar" onClick={e => {
           e.stopPropagation()
           if (n.role === 'manuscript') addNode(smartParent(n, 'text'), 'text')
           else if (n.role === 'characters') addNode(smartParent(n, 'character'), 'character')
           else if (n.role === 'world') setWorldMenu({ x: e.clientX, y: e.clientY, parent: smartParent(n, 'world') })
           else addNode(smartParent(n, 'note'), n.role === 'research' ? 'research' : 'note')
-        }}>＋</button>}
-        {n.kind !== 'root' && <button className="bn-more" onClick={e => { e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, node: n }) }}>⋯</button>}
+        }}><Plus size={16} aria-hidden /></button>}
+        {n.kind !== 'root' && <button className="bn-more" aria-label="Mais opções" onClick={e => { e.stopPropagation(); setMenu({ x: e.clientX, y: e.clientY, node: n }) }}><Ellipsis size={16} aria-hidden /></button>}
       </div>
       {open && kids.length > 0 && <ul>{kids.map(k => renderNode(k, depth + 1, role))}</ul>}
     </li>
   }
 
   return <div className="binder">
+    <div className="binder-head">
+      <h2>{section === 'write' ? project.title : section === 'people' ? 'Personagens' : 'Mundo'}</h2>
+      {section === 'write' && <small className="muted">{fmt((manuscript && words.get(manuscript.id)) || 0)}{project.wordGoal > 0 ? ` de ${fmt(project.wordGoal)}` : ''} palavras</small>}
+    </div>
     <div className="binder-tools">
-      <input className="binder-filter" placeholder="Filtrar…" value={filter} onChange={e => setFilter(e.target.value)} />
+      <input className="binder-filter" aria-label="Filtrar a lista" placeholder="Filtrar…" value={filter} onChange={e => setFilter(e.target.value)} />
     </div>
-    <div className="binder-quick">
-      <button onClick={() => { const r = roots.find(x => x.role === 'manuscript')!; addNode(r.id, 'folder') }}>＋ Capítulo</button>
-      <button onClick={() => { const r = roots.find(x => x.role === 'manuscript')!; addNode(smartParent(r, 'text'), 'text') }}>＋ Cena</button>
-    </div>
-    <ul className="tree">{roots.map(r => renderNode(r, 0, r.role!))}</ul>
+    <ul className="tree">{shown.map(r => renderNode(r, 0, r.role!))}</ul>
+    {section !== 'world' && <div className="binder-quick">
+      {section === 'write' ? <>
+        <button className="ic" onClick={() => addNode(manuscript!.id, 'folder')}><Plus size={16} aria-hidden />Capítulo</button>
+        <button className="ic" onClick={() => addNode(smartParent(manuscript!, 'text'), 'text')}><Plus size={16} aria-hidden />Cena</button>
+      </> : <button className="ic" onClick={() => { const r = roots.find(x => x.role === 'characters')!; addNode(smartParent(r, 'character'), 'character') }}><Plus size={16} aria-hidden />Personagem</button>}
+    </div>}
 
     {menu && <Menu x={menu.x} y={menu.y} items={menuItems(menu.node)} onClose={() => setMenu(null)} />}
     {worldMenu && <Menu x={worldMenu.x} y={worldMenu.y} onClose={() => setWorldMenu(null)} items={[
