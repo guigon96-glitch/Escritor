@@ -12,6 +12,8 @@ import Tools from './Tools'
 import Browser from './Browser'
 import AiPanel from './AiPanel'
 import { toast } from './ui'
+import { LAYOUT } from '../proto/flag'
+import Shell from '../proto/Shell'
 
 type SyncState = 'off' | 'idle' | 'syncing' | 'error' | 'login'
 
@@ -144,6 +146,8 @@ export default function Workspace({ projectId, onExit }: { projectId: string; on
 
   return <WSContext.Provider value={ws}>
     <div className={`app theme-${project.settings.theme}${composition ? ' composing' : ''}`} style={Object.fromEntries(Object.entries(project.settings.colors || {}).map(([k, v]) => ['--' + k, v]))}>
+      {LAYOUT && <Shell onExit={onExit} syncText={syncLabel[sync][1]} onSync={() => doSync(true)} />}
+      {!LAYOUT && <>
       {!composition && <header className="topbar">
         <button className="icon" title="Livros" onClick={onExit}>⌂</button>
         <button className={'icon' + (binderOpen ? ' on' : '')} title="Estrutura (binder)" onClick={() => setBinderOpen(o => !o)}>☰</button>
@@ -183,6 +187,7 @@ export default function Workspace({ projectId, onExit }: { projectId: string; on
         { label: '🔬 Análise de estilo', onClick: () => setTool('style') },
         { label: '📋 Análise do manuscrito (anotação)', onClick: () => { const n = nodes.find(x => !x.deleted && x.kind === 'note' && /análise/i.test(x.title)); if (n) select(n.id) } }
       ]} />}
+      </>}
     </div>
   </WSContext.Provider>
 }

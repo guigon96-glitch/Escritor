@@ -1,13 +1,16 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { db, now, uid, type BNode, type RootRole } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { childrenOf, descendants, roleOf, wordsOf, fmt } from '../lib/util'
 import { WORLD_TEMPLATES, templateFor } from '../lib/templates'
 import { Confirm, Menu, Modal } from './ui'
+import { LAYOUT, protoIcon } from '../proto/flag'
 
 const ROOT_ICON: Record<RootRole, string> = { manuscript: '📖', characters: '👥', world: '🌍', timeline: '🕰', research: '🔬', notes: '🗒', trash: '🗑' }
 
-export function nodeIcon(n: BNode, role?: RootRole): string {
+export const nodeIcon = (n: BNode, role?: RootRole): ReactNode => LAYOUT ? protoIcon(nodeEmoji(n, role)) : nodeEmoji(n, role)
+
+export function nodeEmoji(n: BNode, role?: RootRole): string {
   if (n.kind === 'root') return ROOT_ICON[n.role!]
   if (n.kind === 'folder') return role === 'manuscript' ? '📑' : '📁'
   if (n.kind === 'character') return '👤'
@@ -20,7 +23,7 @@ export function nodeIcon(n: BNode, role?: RootRole): string {
 
 type DropPos = 'before' | 'after' | 'inside'
 
-export default function Binder() {
+export default function Binder({ roles }: { roles?: RootRole[] }) {
   const { nodes, byId, selectedId, select, addNode, trashNode, project } = useWS()
   const [menu, setMenu] = useState<{ x: number; y: number; node: BNode } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -31,7 +34,7 @@ export default function Binder() {
   const [filter, setFilter] = useState('')
   const [moving, setMoving] = useState<BNode | null>(null)
 
-  const roots = nodes.filter(n => n.kind === 'root' && n.role !== 'timeline').sort((a, b) => a.order - b.order)
+  const roots = nodes.filter(n => n.kind === 'root' && n.role !== 'timeline' && (!roles || roles.includes(n.role!))).sort((a, b) => a.order - b.order)
   const labelColor = (id: string) => project.labels.find(l => l.id === id)?.color
 
   const sel = selectedId ? byId.get(selectedId) : undefined

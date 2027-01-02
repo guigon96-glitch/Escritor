@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { db, now, uid } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { htmlToText, roleOf, rootByRole, descendants } from '../lib/util'
-import { nodeIcon } from './Binder'
+import { nodeEmoji } from './Binder'
 import { Confirm, Modal, toast } from './ui'
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -57,7 +57,7 @@ export default function Search({ onClose, initial = '' }: { onClose: () => void;
           }
         }
       }
-      if (count) out.push({ id: n.id, title: n.title, icon: nodeIcon(n, roleOf(nodes, n)), where, snippet, count })
+      if (count) out.push({ id: n.id, title: n.title, icon: nodeEmoji(n, roleOf(nodes, n)), where, snippet, count })
     }
     return out.sort((a, b) => b.count - a.count)
   }, [re, nodes, scope, q])

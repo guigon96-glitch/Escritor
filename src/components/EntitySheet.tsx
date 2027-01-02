@@ -4,7 +4,7 @@ import type { FieldDef, Template } from '../lib/templates'
 import { imageToDataUrl, pickFile } from '../lib/util'
 import { LazyInput, LazyText, Modal, toast } from './ui'
 
-function FieldInput({ f, value, onChange }: { f: FieldDef; value: string; onChange: (v: string) => void }) {
+export function FieldInput({ f, value, onChange }: { f: FieldDef; value: string; onChange: (v: string) => void }) {
   if (f.type === 'long') return <LazyText value={value} rows={2} placeholder={f.hint} onCommit={onChange} />
   if (f.type === 'select') {
     const custom = value && !f.options!.includes(value)

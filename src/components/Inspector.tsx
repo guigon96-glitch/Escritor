@@ -20,7 +20,7 @@ export default function Inspector({ onClose }: { onClose: () => void }) {
   </div>
 }
 
-function SceneMeta({ n, manuscript }: { n: BNode; manuscript: boolean }) {
+export function SceneMeta({ n, manuscript }: { n: BNode; manuscript: boolean }) {
   const { project, nodes } = useWS()
   const characters = nodes.filter(x => x.kind === 'character' && !x.deleted && roleOf(nodes, x) === 'characters').map(c => ({ id: c.id, title: c.title }))
   const places = nodes.filter(x => (x.kind === 'world' || x.kind === 'map') && !x.deleted && roleOf(nodes, x) === 'world').map(c => ({ id: c.id, title: c.title }))
@@ -60,7 +60,7 @@ function SceneMeta({ n, manuscript }: { n: BNode; manuscript: boolean }) {
   </div>
 }
 
-function EntityMeta({ n }: { n: BNode }) {
+export function EntityMeta({ n }: { n: BNode }) {
   const { nodes, select, project } = useWS()
   const mentions = mentionsOf(nodes, n)
   const rels = useLiveQuery(() => db.relationships.where('projectId').equals(project.id).filter(r => !r.deleted && (r.from === n.id || r.to === n.id)).toArray(), [project.id, n.id])
@@ -90,7 +90,7 @@ function EntityMeta({ n }: { n: BNode }) {
   </div>
 }
 
-function Snapshots({ n }: { n: BNode }) {
+export function Snapshots({ n }: { n: BNode }) {
   const snaps = useLiveQuery(() => db.snapshots.where('nodeId').equals(n.id).reverse().sortBy('createdAt'), [n.id])
   const [view, setView] = useState<Snapshot | null>(null)
   const [restore, setRestore] = useState<Snapshot | null>(null)

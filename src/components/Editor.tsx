@@ -14,6 +14,8 @@ import { Progress, toast } from './ui'
 import { CodexHighlight, buildTerms, codexKey, type CodexTerms } from '../lib/codex'
 import { templateFor } from '../lib/templates'
 import { openEditors } from '../lib/edits'
+import { LAYOUT } from '../proto/flag'
+import { ProtoBubble, ProtoToolbar } from '../proto/Toolbar'
 
 export const FONTS = ['Literata', 'Georgia', 'Times New Roman', 'Garamond', 'Palatino Linotype', 'Inter', 'Arial', 'Courier New']
 
@@ -293,7 +295,9 @@ export default function Editor({ node }: { node: BNode }) {
   const popNode = pop ? nodes.find(n => n.id === pop.id) : undefined
 
   return <div className={'editor-wrap' + (codexOn ? ' codex-on' : '') + (s.indent ? ' indent' : '') + (focusPara ? ' focus-para' : '')} style={style}>
-    <div className="ed-toolbar">
+    {LAYOUT && LAYOUT !== 'b' && !composition && <ProtoToolbar editor={editor} blockType={blockType} separator={s.sceneSeparator} onFind={() => setFinding(f => !f)} onSplit={splitHere} focusPara={focusPara} onFocusPara={() => setFocusPara(f => !f)} onZen={() => setComposition(true)} size={d => setSetting({ fontSize: Math.max(12, Math.min(32, s.fontSize + d)) })} />}
+    {LAYOUT === 'b' && <ProtoBubble editor={editor} />}
+    {!LAYOUT && <div className="ed-toolbar">
       {btn('↶', false, () => editor.chain().focus().undo().run(), 'Desfazer (Ctrl+Z)')}
       {btn('↷', false, () => editor.chain().focus().redo().run(), 'Refazer (Ctrl+Y)')}
       <select value={blockType} onChange={e => {
@@ -328,7 +332,7 @@ export default function Editor({ node }: { node: BNode }) {
       {btn('📇', codexOn, () => { setCodexOn(!codexOn); setSetting({ codex: !codexOn }) }, 'Destacar nomes de personagens e do mundo (toque no nome para ver a ficha)')}
       {btn('◐', focusPara, () => setFocusPara(f => !f), 'Foco no parágrafo: esmaece o resto do texto')}
       {btn(composition ? '⤡' : '⤢', composition, () => setComposition(!composition), 'Modo composição / tela cheia (F11)')}
-    </div>
+    </div>}
     {finding && <FindBar editor={editor} onClose={() => setFinding(false)} />}
     <div className="ed-scroll" onClick={e => { if (e.target === e.currentTarget) editor.commands.focus('end', { scrollIntoView: false }) }}>
       <div className="page">
