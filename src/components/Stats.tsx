@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, now, today } from '../lib/db'
 import { useWS } from '../lib/ctx'
-import { childrenOf, descendants, fmt, readingTime, rootByRole, wordsOf } from '../lib/util'
+import { childrenOf, descendants, fmt, lastDays, readingTime, rootByRole, wordsOf } from '../lib/util'
 import { LazyInput, Progress } from './ui'
 
 function Bars({ data, color = 'var(--accent)' }: { data: { label: string; value: number; color?: string }[]; color?: string }) {
@@ -24,12 +24,7 @@ export default function Stats() {
   const todayS = stats.find(s => s.date === today())
   const todayW = todayS ? Math.max(0, todayS.endWords - todayS.startWords) : 0
 
-  const days = Array.from({ length: 30 }, (_, i) => {
-    const d = new Date(); d.setDate(d.getDate() - (29 - i))
-    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    const s = stats.find(x => x.date === k)
-    return { k, d, w: s ? Math.max(0, s.endWords - s.startWords) : 0 }
-  })
+  const days = lastDays(stats, 30)
   const maxDay = Math.max(project.sessionGoal, ...days.map(d => d.w))
   let streak = 0
   for (let i = days.length - 1; i >= 0; i--) { if (days[i].w > 0) streak++; else if (i !== days.length - 1) break }
@@ -52,7 +47,7 @@ export default function Stats() {
   const upd = (p: Partial<typeof project>) => db.projects.update(project.id, { ...p, updatedAt: now() })
 
   return <div className="stats">
-    <div className="fv-head"><div><h2>🎯 Metas e estatísticas</h2><span className="muted">{fmt(total)} palavras · {scenes.length} cenas · ~{Math.round(total / 300)} páginas · {readingTime(total)} de leitura</span></div></div>
+    <div className="fv-head"><div><h2>Metas e estatísticas</h2><span className="muted">{fmt(total)} palavras · {scenes.length} cenas · ~{Math.round(total / 300)} páginas · {readingTime(total)} de leitura</span></div></div>
     <div className="stat-cards">
       <div className="stat-card">
         <h4>Livro</h4>

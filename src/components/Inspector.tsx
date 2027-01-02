@@ -1,93 +1,97 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { diffWords } from 'diff'
+import { Camera, X } from 'lucide-react'
 import { db, now, uid, updateNode, type BNode, type Snapshot } from '../lib/db'
-import { useWS } from '../lib/ctx'
+import { useWS, type AiTab, type PanelTab } from '../lib/ctx'
 import { fmtDate, htmlToText, roleOf, wordsOf, fmt } from '../lib/util'
 import { mentionsOf } from '../lib/mentions'
+import AiPanel from './AiPanel'
+import { Avatar } from './icons'
 import { LazyInput, LazyText, Modal, MultiPick, TagInput, toast, Confirm } from './ui'
 
-export default function Inspector({ onClose }: { onClose: () => void }) {
+/** Painel da direita: dados do item aberto, IA, versões e notas. */
+export default function Inspector({ open, tab, setTab, aiTab, setAiTab, onClose }: { open: boolean; tab: PanelTab; setTab: (t: PanelTab) => void; aiTab: AiTab; setAiTab: (t: AiTab) => void; onClose: () => void }) {
   const { selectedId, byId, nodes } = useWS()
-  const n = selectedId ? byId.get(selectedId) : undefined
-  if (!n || n.kind === 'root') return <div className="inspector"><div className="insp-head"><h3>Inspetor</h3><button className="icon" onClick={onClose}>✕</button></div><p className="muted pad">Selecione uma cena, personagem ou entrada.</p></div>
-  const role = roleOf(nodes, n)
+  const sel = selectedId ? byId.get(selectedId) : undefined
+  const n = sel && sel.kind !== 'root' ? sel : undefined
+  const entity = n?.kind === 'character' || n?.kind === 'world' || n?.kind === 'map'
+  const versions = n?.kind === 'text' || n?.kind === 'note' || n?.kind === 'research'
+  const [iaOpened, setIaOpened] = useState(tab === 'ia')
+  if (tab === 'ia' && !iaOpened) setIaOpened(true) // depois de aberta, fica montada para não perder a conversa
+  const tabs: [PanelTab, string][] = [['info', entity ? 'Ficha' : n?.kind === 'folder' ? 'Pasta' : n && !roleOf(nodes, n)?.startsWith('manu') ? 'Documento' : 'Cena'], ['ia', 'IA'], ['versoes', 'Versões'], ['notas', 'Notas']]
+  const none = <p className="muted pad">Selecione uma cena, personagem ou entrada.</p>
   return <div className="inspector">
-    <div className="insp-head"><h3>Inspetor</h3><button className="icon" onClick={onClose}>✕</button></div>
-    {(n.kind === 'text' || n.kind === 'folder' || n.kind === 'note' || n.kind === 'research') && <SceneMeta n={n} manuscript={role === 'manuscript'} />}
-    {(n.kind === 'character' || n.kind === 'world' || n.kind === 'map') && <EntityMeta n={n} />}
-    {(n.kind === 'text' || n.kind === 'note' || n.kind === 'research') && <Snapshots n={n} />}
+    <div className="insp-tabs">
+      <div role="tablist" aria-label="Painel">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <button className="icon" title="Fechar painel" aria-label="Fechar painel" onClick={onClose}><X size={18} aria-hidden /></button>
+    </div>
+    {iaOpened && <div className="insp-ia" style={{ display: tab === 'ia' ? undefined : 'none' }}><AiPanel tab={aiTab} setTab={setAiTab} /></div>}
+    {open && tab === 'info' && (!n ? none : entity ? <EntityMeta key={n.id} n={n} /> : <SceneMeta key={n.id} n={n} manuscript={roleOf(nodes, n) === 'manuscript'} />)}
+    {open && tab === 'versoes' && (versions ? <Snapshots key={n!.id} n={n!} /> : <p className="muted pad">As versões guardam o texto de cenas, notas e pesquisas. Abra uma delas.</p>)}
+    {open && tab === 'notas' && (n ? <div className="insp-sec" key={n.id}><label>Anotações<LazyText value={n.notes} rows={14} placeholder="Ideias, pendências, pesquisa…" onCommit={v => updateNode(n.id, { notes: v })} /></label></div> : none)}
   </div>
 }
 
 function SceneMeta({ n, manuscript }: { n: BNode; manuscript: boolean }) {
   const { project, nodes } = useWS()
-  const characters = nodes.filter(x => x.kind === 'character' && !x.deleted && roleOf(nodes, x) === 'characters').map(c => ({ id: c.id, title: c.title }))
-  const places = nodes.filter(x => (x.kind === 'world' || x.kind === 'map') && !x.deleted && roleOf(nodes, x) === 'world').map(c => ({ id: c.id, title: c.title }))
-  const words = n.kind === 'text' ? wordsOf(n) : 0
-  return <div className="insp-sec">
-    <label>Sinopse<LazyText value={n.synopsis} rows={3} placeholder="O que acontece aqui, em poucas linhas" onCommit={v => updateNode(n.id, { synopsis: v })} /></label>
+  const pick = (kinds: BNode['kind'][], role: string) => nodes.filter(x => kinds.includes(x.kind) && !x.deleted && roleOf(nodes, x) === role).map(c => ({ id: c.id, title: c.title, image: c.kind === 'map' ? '' : c.image }))
+  const characters = pick(['character'], 'characters'), places = pick(['world', 'map'], 'world')
+  return <>
+    <section className="insp-sec"><h4>Sinopse</h4><LazyText className="plain" value={n.synopsis} rows={2} placeholder="O que acontece aqui, em poucas linhas" onCommit={v => updateNode(n.id, { synopsis: v })} /></section>
     {manuscript && <>
-      <div className="grid2">
-        <label>Rótulo
-          <select value={n.labelId} onChange={e => updateNode(n.id, { labelId: e.target.value })}>
-            <option value="">—</option>{project.labels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
-        </label>
-        <label>Status
-          <select value={n.status} onChange={e => updateNode(n.id, { status: e.target.value })}>
-            <option value="">—</option>{project.statuses.map(s => <option key={s}>{s}</option>)}
-          </select>
-        </label>
-      </div>
-      <label>Ponto de vista (POV)
-        <select value={n.pov} onChange={e => updateNode(n.id, { pov: e.target.value })}>
-          <option value="">—</option>{characters.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-        </select>
-      </label>
-      <label>Personagens na cena<MultiPick options={characters} value={n.characterIds} placeholder="+ adicionar" onChange={v => updateNode(n.id, { characterIds: v })} /></label>
-      <label>Lugares / elementos do mundo<MultiPick options={places} value={n.locationIds} placeholder="+ adicionar" onChange={v => updateNode(n.id, { locationIds: v })} /></label>
-      {(project.threads || []).length > 0 && <label>Linhas narrativas<MultiPick options={(project.threads || []).map(t => ({ id: t.id, title: t.name }))} value={n.threadIds || []} placeholder="+ linha" onChange={v => updateNode(n.id, { threadIds: v })} /></label>}
-      <label>Data / momento na história<LazyInput value={n.storyDate} placeholder="Ex.: Dia 3, manhã · Ano 1042" onCommit={v => updateNode(n.id, { storyDate: v })} /></label>
-      {n.kind === 'text' && <div className="grid2">
-        <label>Meta de palavras<LazyInput type="number" value={String(n.wordTarget || '')} onCommit={v => updateNode(n.id, { wordTarget: +v || 0 })} /></label>
-        <label>Atual<input disabled value={fmt(words)} /></label>
-      </div>}
-      <label className="inline"><input type="checkbox" checked={n.includeInCompile} onChange={e => updateNode(n.id, { includeInCompile: e.target.checked })} /> Incluir na exportação</label>
+      <section className="insp-sec"><h4>Nesta cena</h4>
+        <MultiPick options={characters} value={n.characterIds} placeholder="+ personagem" onChange={v => updateNode(n.id, { characterIds: v })} />
+        <MultiPick options={places} value={n.locationIds} placeholder="+ lugar ou objeto" onChange={v => updateNode(n.id, { locationIds: v })} />
+        {(project.threads || []).length > 0 && <MultiPick options={(project.threads || []).map(t => ({ id: t.id, title: t.name }))} value={n.threadIds || []} placeholder="+ linha narrativa" onChange={v => updateNode(n.id, { threadIds: v })} />}
+      </section>
+      <section className="insp-sec"><h4>Situação</h4>
+        <label className="kv">Status<select value={n.status} onChange={e => updateNode(n.id, { status: e.target.value })}>
+          <option value="">—</option>{project.statuses.map(s => <option key={s}>{s}</option>)}</select></label>
+        <label className="kv">Ponto de vista<select value={n.pov} onChange={e => updateNode(n.id, { pov: e.target.value })}>
+          <option value="">—</option>{characters.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+        <label className="kv">Quando<LazyInput value={n.storyDate} placeholder="Ex.: Dia 3, manhã" onCommit={v => updateNode(n.id, { storyDate: v })} /></label>
+        {n.kind === 'text' && <label className="kv">Meta<LazyInput type="number" value={String(n.wordTarget || '')} placeholder="nº de palavras" onCommit={v => updateNode(n.id, { wordTarget: +v || 0 })} /></label>}
+      </section>
     </>}
-    <label>Palavras‑chave<TagInput value={n.keywords} placeholder="+ tag e Enter" onChange={v => updateNode(n.id, { keywords: v })} /></label>
-    <label>Anotações do documento<LazyText value={n.notes} rows={6} placeholder="Ideias, pendências, pesquisa para esta cena…" onCommit={v => updateNode(n.id, { notes: v })} /></label>
-  </div>
+    <details className="insp-sec" open={!manuscript}><summary>{manuscript ? 'Palavras-chave e rótulo' : 'Palavras-chave'}</summary>
+      <TagInput value={n.keywords} placeholder="+ tag e Enter" onChange={v => updateNode(n.id, { keywords: v })} />
+      {manuscript && <label className="kv">Rótulo<select value={n.labelId} onChange={e => updateNode(n.id, { labelId: e.target.value })}>
+        <option value="">—</option>{project.labels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
+    </details>
+    {manuscript && <details className="insp-sec"><summary>Exportação</summary>
+      <label className="inline"><input type="checkbox" checked={n.includeInCompile} onChange={e => updateNode(n.id, { includeInCompile: e.target.checked })} /> Incluir na exportação</label>
+    </details>}
+  </>
 }
 
-function EntityMeta({ n }: { n: BNode }) {
+/** Com quem a ficha se relaciona e em que cenas aparece (usado na ficha e no painel). */
+export function EntityLinks({ n }: { n: BNode }) {
   const { nodes, select, project } = useWS()
   const mentions = mentionsOf(nodes, n)
   const rels = useLiveQuery(() => db.relationships.where('projectId').equals(project.id).filter(r => !r.deleted && (r.from === n.id || r.to === n.id)).toArray(), [project.id, n.id])
-  const total = mentions.reduce((s, m) => s + m.count, 0)
-  return <div className="insp-sec">
-    <label>Outros nomes / apelidos (separados por vírgula)
-      <LazyInput value={n.aliases} placeholder="Usados para achar menções no texto" onCommit={v => updateNode(n.id, { aliases: v })} />
-    </label>
-    <label>Palavras‑chave<TagInput value={n.keywords} placeholder="+ tag e Enter" onChange={v => updateNode(n.id, { keywords: v })} /></label>
-    {n.kind === 'character' && <div>
-      <h4>Relações</h4>
-      {rels?.length === 0 && <p className="muted">Nenhuma. Adicione na aba Relações da ficha.</p>}
-      <ul className="mini-list">{rels?.map(r => {
-        const other = nodes.find(x => x.id === (r.from === n.id ? r.to : r.from))
-        return <li key={r.id}><button className="linkish" onClick={() => other && select(other.id)}>{other?.title || '?'}</button> <span className="muted">— {r.type}</span></li>
-      })}</ul>
-    </div>}
-    <h4>Aparece no manuscrito</h4>
-    <p className="muted">{mentions.length} cena(s){total ? ` · ${total} menção(ões) pelo nome` : ''}</p>
-    <ul className="mini-list">
-      {mentions.map(m => <li key={m.scene.id}>
-        <button className="linkish" onClick={() => select(m.scene.id)}>{m.scene.title}</button>
-        <span className="muted"> {m.pov ? '👁 POV ' : ''}{m.tagged ? '🏷 ' : ''}{m.count ? `×${m.count}` : ''}</span>
-      </li>)}
-    </ul>
-    <label>Anotações<LazyText value={n.notes} rows={5} onCommit={v => updateNode(n.id, { notes: v })} /></label>
-  </div>
+  return <>
+    {!!rels?.length && <><h3>Relações</h3><div className="chips">{rels.map(r => {
+      const other = nodes.find(x => x.id === (r.from === n.id ? r.to : r.from))
+      return other && <button key={r.id} className="pill" onClick={() => select(other.id)}><Avatar n={other} />{other.title}, {r.type.toLowerCase()}</button>
+    })}</div></>}
+    <h3>Aparece em</h3>
+    {mentions.length === 0 && <p className="muted">Ainda não aparece no texto do livro.</p>}
+    <ul className="appear">{mentions.map(m => <li key={m.scene.id}>
+      <button className="linkish" onClick={() => select(m.scene.id)}>{m.scene.title}</button>
+      <span className="muted">{[m.pov && 'ponto de vista', m.count ? (m.count === 1 ? '1 menção' : `${m.count} menções`) : m.tagged && 'marcado na cena'].filter(Boolean).join(' · ')}</span>
+    </li>)}</ul>
+  </>
+}
+
+function EntityMeta({ n }: { n: BNode }) {
+  return <>
+    <section className="insp-sec">
+      <label>Outros nomes / apelidos (separados por vírgula)<LazyInput value={n.aliases} placeholder="Usados para achar menções no texto" onCommit={v => updateNode(n.id, { aliases: v })} /></label>
+      <label>Palavras-chave<TagInput value={n.keywords} placeholder="+ tag e Enter" onChange={v => updateNode(n.id, { keywords: v })} /></label>
+    </section>
+    <section className="insp-sec"><EntityLinks n={n} /></section>
+  </>
 }
 
 function Snapshots({ n }: { n: BNode }) {
@@ -101,9 +105,9 @@ function Snapshots({ n }: { n: BNode }) {
   }
   const list = snaps?.filter(s => !s.deleted) || []
   return <div className="insp-sec">
-    <h4>Snapshots (versões)</h4>
+    <h4>Versões (snapshots)</h4>
     <p className="muted">Guarde uma versão antes de revisar. Você pode comparar e voltar a qualquer uma.</p>
-    <div className="row"><button onClick={() => { const t = prompt('Nome do snapshot', `Versão de ${new Date().toLocaleDateString('pt-BR')}`); if (t !== null) take(t) }}>📸 Tirar snapshot</button></div>
+    <div className="row"><button className="ic" onClick={() => { const t = prompt('Nome do snapshot', `Versão de ${new Date().toLocaleDateString('pt-BR')}`); if (t !== null) take(t) }}><Camera size={16} aria-hidden /> Guardar versão</button></div>
     <ul className="mini-list">
       {list.map(s => <li key={s.id}>
         <button className="linkish" onClick={() => setView(s)}>{s.title}</button><br />

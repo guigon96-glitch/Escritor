@@ -8,17 +8,17 @@ import { db, now, updateNode, type BNode } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { childrenOf, descendants, fmt, roleOf, wordsOf } from '../lib/util'
 import { openEditors } from '../lib/edits'
-import { nodeIcon } from './Binder'
+import { NodeIcon } from './icons'
 import { LazyText } from './ui'
 
 function ViewSwitch() {
   const { folderView, setFolderView } = useWS()
   const b = (v: typeof folderView, l: string, t: string) => <button className={folderView === v ? 'on' : ''} onClick={() => setFolderView(v)} title={t}>{l}</button>
   return <div className="seg">
-    {b('corkboard', '🗂 Cartões', 'Quadro de cortiça: cada cena é um cartão com sinopse')}
-    {b('outliner', '☷ Tabela', 'Esboço em tabela com metadados')}
-    {b('scrivenings', '📜 Texto contínuo', 'Lê e edita todas as cenas da pasta em sequência')}
-    {b('kanban', '🗃 Quadro', 'Quadro por status: acompanhe a revisão de cada cena')}
+    {b('corkboard', 'Cartões', 'Quadro de cortiça: cada cena é um cartão com sinopse')}
+    {b('outliner', 'Tabela', 'Esboço em tabela com metadados')}
+    {b('scrivenings', 'Texto contínuo', 'Lê e edita todas as cenas da pasta em sequência')}
+    {b('kanban', 'Quadro', 'Quadro por status: acompanhe a revisão de cada cena')}
   </div>
 }
 
@@ -30,7 +30,7 @@ export default function FolderViews({ node }: { node: BNode }) {
   return <div className="folder-view">
     <div className="fv-head">
       <div>
-        <h2>{node.kind !== 'root' && <span>{nodeIcon(node, role)} </span>}{node.title}</h2>
+        <h2>{node.title}</h2>
         <span className="muted">{childrenOf(nodes, node.id).length} itens · {fmt(total)} palavras</span>
       </div>
       <ViewSwitch />
@@ -91,7 +91,7 @@ function Corkboard({ parent }: { parent: BNode }) {
           onDrop={e => { e.preventDefault(); dropOn(k.id); setOver(null) }}>
           <div className="card-stripe" style={{ background: l?.color || 'transparent' }} />
           <div className="card-head" onClick={() => select(k.id)}>
-            <span>{nodeIcon(k, 'manuscript')}</span><strong>{k.title}</strong>
+            <NodeIcon n={k} /><strong>{k.title}</strong>
           </div>
           <LazyText className="card-syn" value={k.synopsis} rows={4} placeholder="Sinopse da cena…" onCommit={v => updateNode(k.id, { synopsis: v })} />
           <div className="card-foot">
@@ -100,7 +100,7 @@ function Corkboard({ parent }: { parent: BNode }) {
               <button className="icon" title="Mover para frente" onClick={() => swap(k, 1)}>▶</button>
             </span>
             {k.status && <span className="stamp">{k.status}</span>}
-            {pov && <span className="muted" title="Ponto de vista">👁 {pov.title}</span>}
+            {pov && <span className="muted" title="Ponto de vista">visão de {pov.title}</span>}
             <span className="muted">{fmt(wc)} pal.</span>
           </div>
         </div>
@@ -123,7 +123,7 @@ function Outliner({ parent }: { parent: BNode }) {
         {rows.map(({ n, depth }) => {
           const wc = n.kind === 'text' ? wordsOf(n) : descendants(nodes, n.id).filter(d => d.kind === 'text').reduce((s, d) => s + wordsOf(d), 0)
           return <tr key={n.id} className={n.kind === 'folder' ? 'is-folder' : ''}>
-            <td style={{ paddingLeft: 8 + depth * 18 }}><button className="linkish" onClick={() => select(n.id)}>{nodeIcon(n, 'manuscript')} {n.title}</button></td>
+            <td style={{ paddingLeft: 8 + depth * 18 }}><button className="linkish" onClick={() => select(n.id)}>{n.title}</button></td>
             <td><LazyText value={n.synopsis} rows={1} onCommit={v => updateNode(n.id, { synopsis: v })} /></td>
             <td><select value={n.labelId} onChange={e => updateNode(n.id, { labelId: e.target.value })} style={{ borderLeft: `4px solid ${project.labels.find(l => l.id === n.labelId)?.color || 'transparent'}` }}>
               <option value="">—</option>{project.labels.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></td>

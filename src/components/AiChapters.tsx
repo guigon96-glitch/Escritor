@@ -71,6 +71,12 @@ function chaptersOf(nodes: BNode[]) {
   return ms ? descendants(nodes, ms.id).filter(n => n.kind === 'folder' && descendants(nodes, n.id).some(s => s.kind === 'text')) : []
 }
 
+/** Resumo por capítulo para o painel do livro; fresh = a análise é do texto atual. */
+export const chapterStatus = (nodes: BNode[]) => Promise.all(chaptersOf(nodes).map(async ch => {
+  const a = (await db.kv.get(kvKey(ch.id)))?.value as ChapterAnalysis | undefined, { scenes, text } = chapterText(nodes, ch)
+  return { id: ch.id, title: ch.title, words: proseMetrics(text, scenes).words, nota: a && geral(a), fresh: a?.hash === hash(text) }
+}))
+
 /** Pedido de análise para o Claude (sem a IA local): capítulo inteiro numa vez, mesmos critérios. mcp: grava por ferramenta em vez de colar. */
 function buildPrompt(project: Project, nodes: BNode[], ch: BNode, mcp = false) {
   const { scenes, text } = chapterText(nodes, ch)
@@ -141,8 +147,8 @@ async function editChapter(ch: BNode, sceneIds: string[], args: Record<string, u
   })
   if (!changed.length) throw new Error('Nada mudou: o texto novo é igual ao atual.')
   for (const c of changed) openEditors.get(c.id)?.set(c.html)
-  toast(`"${ch.title}" alterado pelo MCP. A versão anterior está nos snapshots da cena.`)
-  return `"${ch.title}" alterado (${changed.map(c => c.title).join(', ')}). A versão anterior foi guardada: no Tinteiro, abra a cena → Inspetor → Snapshots para comparar ou restaurar (ficam os ${KEEP_BACKUPS} backups mais recentes do capítulo).`
+  toast(`"${ch.title}" alterado pelo MCP. A versão anterior está em Versões, no painel da direita.`)
+  return `"${ch.title}" alterado (${changed.map(c => c.title).join(', ')}). A versão anterior foi guardada: no Tinteiro, abra a cena → painel da direita → Versões para comparar ou restaurar (ficam os ${KEEP_BACKUPS} backups mais recentes do capítulo).`
 }
 
 /** Ferramentas do servidor MCP (electron/mcp.cjs), sobre o livro aberto no app. */
@@ -423,7 +429,7 @@ ${crits.length ? 'Em "notas", dê a nova nota de 0 a 10 de cada critério listad
     </div>
     <div className="ai-scroll">
       {window.tinteiroNative?.mcpConfig && <details className="ai-item"><summary>Conectar ao Claude ou Antigravity (MCP)</summary>
-        <small className="muted">Conecte uma vez e peça por lá: "analise os capítulos pendentes do Tinteiro". As notas aparecem aqui sozinhas, sem copiar e colar. Também dá para pedir mudanças no texto ("no capítulo 3, troque…"): a versão anterior fica nos snapshots da cena, até 10 backups por capítulo. O Tinteiro precisa estar aberto, com o livro.<br />Claude Code: cole o comando no terminal. Antigravity e Claude Desktop: cole o JSON no arquivo de configuração de servidores MCP e reinicie o programa.</small>
+        <small className="muted">Conecte uma vez e peça por lá: "analise os capítulos pendentes do Tinteiro". As notas aparecem aqui sozinhas, sem copiar e colar. Também dá para pedir mudanças no texto ("no capítulo 3, troque…"): a versão anterior fica em Versões, no painel da direita, até 10 backups por capítulo. O Tinteiro precisa estar aberto, com o livro.<br />Claude Code: cole o comando no terminal. Antigravity e Claude Desktop: cole o JSON no arquivo de configuração de servidores MCP e reinicie o programa.</small>
         <div className="row wrap"><button onClick={() => copyMcp(true)}>Copiar comando do Claude Code</button><button onClick={() => copyMcp(false)}>Copiar JSON (Antigravity / Claude Desktop)</button></div>
       </details>}
       <details className="ai-item"><summary>Analisar pelo Claude, sem a IA local</summary>

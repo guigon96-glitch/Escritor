@@ -55,7 +55,7 @@ No editor, nomes de personagens e lugares ficam sublinhados — toque para ver a
 
 ## IA local (LM Studio)
 
-O botão **🤖 IA** abre um painel ao lado do texto, como a Consulta. A IA roda no seu computador, pelo LM Studio, e nunca altera o texto do livro.
+A aba **IA** do painel da direita fica ao lado do texto. A IA roda no seu computador, pelo LM Studio, e nunca altera o texto do livro.
 
 1. Instale o LM Studio (https://lmstudio.ai) e abra.
 2. Na aba de busca (🔍 Discover), procure `bartowski/MN-12B-Mag-Mell-R1-GGUF` e baixe o arquivo `MN-12B-Mag-Mell-R1-Q3_K_M.gguf` (ou `IQ3_M`), com cerca de 6 GB.
@@ -65,7 +65,7 @@ O botão **🤖 IA** abre um painel ao lado do texto, como a Consulta. A IA roda
    - **K Cache / V Cache Quantization:** desligados
 4. Ainda em **Developer**, abra **Settings** e ligue **Enable CORS**. Depois ligue a chave **Status: Running** (Start Server). A porta tem que ser **1234**.
 5. Teste no navegador: `http://localhost:1234/v1/models` deve mostrar o modelo. O app espera o nome `mn-12b-mag-mell-r1`.
-6. No Tinteiro, abra uma cena e clique em **🤖 IA**:
+6. No Tinteiro, abra uma cena e abra a aba **IA** do painel da direita:
    - **💬 Chat:** selecione um trecho (ou nada, para a cena inteira), escolha o modo e envie. As respostas ficam no painel, com o botão **Copiar**.
    - **🔄 Fichas e linha do tempo:** **Analisar a cena aberta**, revise as sugestões e clique em **Aplicar**.
 
@@ -76,14 +76,14 @@ Se aparecer "Não consegui falar com o servidor de IA": o servidor não está li
 O app do Windows inclui um servidor MCP: o Claude ou o Antigravity, no mesmo computador, lê cada capítulo, analisa e grava as notas
 no Tinteiro, sem copiar e colar e sem a IA local.
 
-1. No Tinteiro, abra **🤖 IA → 🔍 Capítulos → Conectar ao Claude ou Antigravity (MCP)**.
+1. No Tinteiro, abra **painel da direita → IA → Capítulos → Conectar ao Claude ou Antigravity (MCP)**.
 2. **Claude Code:** copie o comando e rode no terminal. **Antigravity:** copie o JSON e cole em *MCP Servers → Manage MCP Servers → View raw config*.
    **Claude Desktop:** cole o JSON em *Configurações → Desenvolvedor → Editar configuração*. Se o arquivo já tiver outros servidores,
    acrescente só a parte `"tinteiro": {…}` dentro de `mcpServers`. Reinicie o programa.
 3. Com o Tinteiro aberto no livro, peça: *“analise os capítulos pendentes do Tinteiro, um por vez”*.
 
 Para mudar o texto, peça o que quer: *“no capítulo 3, deixe o diálogo do Kael mais seco”*. Antes de cada alteração, o Tinteiro guarda a
-versão anterior das cenas mudadas em **Inspetor → Snapshots**, onde dá para comparar e restaurar. Ficam os 10 backups mais recentes de cada
+versão anterior das cenas mudadas em **painel da direita → Versões**, onde dá para comparar e restaurar. Ficam os 10 backups mais recentes de cada
 capítulo; os snapshots que você tira à mão não entram nessa conta.
 
 Ferramentas: `listar_capitulos`, `pedir_analise`, `gravar_analise`, `ler_capitulo` e `alterar_texto`. Só a última altera o texto do livro. Análise com justificativas suas só é

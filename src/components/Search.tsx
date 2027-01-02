@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { db, now, uid } from '../lib/db'
 import { useWS } from '../lib/ctx'
 import { htmlToText, roleOf, rootByRole, descendants } from '../lib/util'
-import { nodeIcon } from './Binder'
+import { NodeIcon } from './icons'
 import { Confirm, Modal, toast } from './ui'
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -41,7 +41,7 @@ export default function Search({ onClose, initial = '' }: { onClose: () => void;
     if (!re) return []
     const ms = rootByRole(nodes, 'manuscript')
     const pool = scope === 'manuscript' && ms ? descendants(nodes, ms.id) : nodes.filter(n => !n.deleted && n.kind !== 'root' && roleOf(nodes, n) !== 'trash')
-    const out: { id: string; title: string; icon: string; where: string; snippet: string; count: number }[] = []
+    const out: { id: string; title: string; icon: ReactNode; where: string; snippet: string; count: number }[] = []
     for (const n of pool) {
       const parts: [string, string][] = [['título', n.title], ['texto', htmlToText(n.content)], ['sinopse', n.synopsis], ['anotações', n.notes], ['ficha', Object.values(n.fields).join(' • ')], ['campos', n.customFields.map(c => c.value).join(' ')]]
       let count = 0, snippet = '', where = ''
@@ -57,7 +57,7 @@ export default function Search({ onClose, initial = '' }: { onClose: () => void;
           }
         }
       }
-      if (count) out.push({ id: n.id, title: n.title, icon: nodeIcon(n, roleOf(nodes, n)), where, snippet, count })
+      if (count) out.push({ id: n.id, title: n.title, icon: <NodeIcon n={n} />, where, snippet, count })
     }
     return out.sort((a, b) => b.count - a.count)
   }, [re, nodes, scope, q])

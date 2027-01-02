@@ -4,7 +4,7 @@ import { useWS } from '../lib/ctx'
 import { childrenOf, descendants, roleOf } from '../lib/util'
 import { WORLD_TEMPLATES, templateFor } from '../lib/templates'
 import { mentionsOf } from '../lib/mentions'
-import { nodeIcon } from './Binder'
+import { NodeIcon } from './icons'
 
 export default function Gallery({ node }: { node: BNode }) {
   const { nodes, select, addNode } = useWS()
@@ -22,7 +22,7 @@ export default function Gallery({ node }: { node: BNode }) {
 
   return <div className="gallery">
     <div className="fv-head">
-      <div><h2>{nodeIcon(node, role)} {node.title}</h2><span className="muted">{items.length} {isChars ? 'personagens' : 'entradas'}</span></div>
+      <div><h2>{node.title}</h2><span className="muted">{items.length} {isChars ? 'personagens' : 'entradas'}</span></div>
       <div className="row wrap">
         <input placeholder="Buscar…" value={q} onChange={e => setQ(e.target.value)} />
         <select value={group} onChange={e => setGroup(e.target.value)}><option value="">Todos</option>{groups.map(g => <option key={g}>{g}</option>)}</select>
@@ -36,7 +36,7 @@ export default function Gallery({ node }: { node: BNode }) {
         <button onClick={() => addNode(node.id, 'folder')}>＋ Pasta</button>
       </div>
     </div>
-    {folders.length > 0 && <div className="chips">{folders.map(f => <button key={f.id} onClick={() => select(f.id)}>📁 {f.title}</button>)}</div>}
+    {folders.length > 0 && <div className="chips">{folders.map(f => <button key={f.id} onClick={() => select(f.id)}>{f.title}</button>)}</div>}
     {items.length === 0 && <div className="empty">{isChars ? 'Crie seu primeiro personagem. A ficha tem identidade, aparência, personalidade, arco, passado, voz e relações.' : 'Construa seu mundo: lugares, povos, religiões, sistemas de magia, facções, criaturas, objetos, idiomas, eventos históricos e mapas.'}</div>}
     {groups.filter(g => filtered.some(n => groupKey(n) === g)).map(g => <section key={g}>
       <h3 className="group-title">{g}</h3>
@@ -46,7 +46,7 @@ export default function Gallery({ node }: { node: BNode }) {
           const sub = isChars ? [n.fields.role, n.fields.age && `${n.fields.age} anos`, n.fields.occupation].filter(Boolean).join(' · ') : n.fields.type || templateFor(n.template)?.name
           const blurb = isChars ? n.fields.concept : n.fields.summary || n.synopsis
           return <div key={n.id} className="gal-card" onClick={() => select(n.id)}>
-            <div className={'gal-img' + (isChars ? ' round' : '')}>{n.image ? <img src={n.image} alt="" /> : <span>{nodeIcon(n, role)}</span>}</div>
+            <div className={'gal-img' + (isChars ? ' round' : '')}>{n.image ? <img src={n.image} alt="" /> : <NodeIcon n={n} size={28} />}</div>
             <div className="gal-txt">
               <strong>{n.title}</strong>
               {sub && <small>{sub}</small>}
