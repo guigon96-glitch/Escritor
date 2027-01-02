@@ -245,6 +245,13 @@ button.sprint.on { background: var(--accent); color: var(--accent-ink); margin-l
 .portrait.angles { width: 210px; padding: 0; }
 .angles-full { display: block; width: 100%; }
 .modal.wide:has(.angles-full) { max-width: 1400px; }
+.crop-view { position: relative; width: min(320px, 100%); aspect-ratio: 1; margin: 0 auto; border-radius: 12px; overflow: hidden; background: var(--card); }
+.crop-view canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.crop-view canvas:active { cursor: grabbing; }
+.crop-view canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.crop-view.round::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 200px rgba(0,0,0,.6); pointer-events: none; }
+.crop-hint { text-align: center; margin: 8px 0 12px; }
+.crop-range { display: grid; grid-template-columns: 80px 1fr 36px; align-items: center; gap: 10px; }
 .portrait img { width: 100%; height: 100%; object-fit: cover; }
 .portrait span { font-size: 40px; display: flex; flex-direction: column; align-items: center; }
 .portrait small { font-size: 11px; color: var(--muted); }

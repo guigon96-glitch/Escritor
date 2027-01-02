@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import type { Crop } from './crop'
 
 export type RootRole = 'manuscript' | 'characters' | 'world' | 'timeline' | 'research' | 'notes' | 'trash'
 export type NodeKind = 'root' | 'folder' | 'text' | 'character' | 'world' | 'map' | 'note' | 'research'
@@ -70,6 +71,9 @@ export interface BNode {
   fields: Record<string, string>
   customFields: { name: string; value: string }[]
   image: string
+  /** Foto inteira e enquadramento, quando image é um recorte dela. */
+  imageFull?: string
+  imageCrop?: Crop
   /** Prancha do personagem em vários ângulos (a foto da ficha é image). */
   sheetImage?: string
   pins: Pin[]

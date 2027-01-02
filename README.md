@@ -50,6 +50,8 @@ Analisar: metas/estatísticas e análise de estilo (repetições, frases longas,
 Manuscrito: cartões, tabela, texto contínuo e quadro por status. Exporta Word, EPUB, PDF, página web (HTML), Markdown, texto,
 esboço OPML e LaTeX. O título dos capítulos aceita marcadores (`Capítulo <$n>`, `<$R>`, `Capítulo <$W>`, `<$t>`).
 No Windows o PDF é gerado direto, com marcadores pelos capítulos e, se quiser, com tags de acessibilidade.
+Na ficha, toque na foto para ajustar: arraste, aproxime e incline. A imagem inteira fica guardada, então dá para refazer o corte.
+
 No editor, nomes de personagens e lugares ficam sublinhados — toque para ver a ficha. O botão 🔊 lê em voz alta a cena
 (ou o trecho selecionado). Na Consulta do Windows, 📥 salva o texto da página aberta em Pesquisa, com o link da fonte.
 
