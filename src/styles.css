@@ -246,7 +246,7 @@ button.sprint.on { background: var(--accent); color: var(--accent-ink); margin-l
 .crop { position: relative; margin: 0 auto 14px; overflow: hidden; border-radius: 12px; background: var(--card); cursor: grab; touch-action: none; }
 .crop:active { cursor: grabbing; }
 .crop img { position: absolute; max-width: none; user-select: none; }
-.crop::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 200px rgba(0, 0, 0, .55); pointer-events: none; }
+.crop.round::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 200px rgba(0, 0, 0, .55); pointer-events: none; }
 .crop-zoom { max-width: 300px; margin: 0 auto; }
 .crop-hint { text-align: center; margin: 8px 0 0; }
 .angles-full { display: block; width: 100%; }

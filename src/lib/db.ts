@@ -73,9 +73,9 @@ export interface BNode {
   fields: Record<string, string>
   customFields: { name: string; value: string }[]
   image: string
-  /** Prancha do personagem em vários ângulos (a foto da ficha é image). */
+  /** Imagem em vários ângulos (a foto da ficha é image). */
   sheetImage?: string
-  /** Foto do personagem sem corte; image é o recorte mostrado no app. */
+  /** Foto da ficha sem corte; image é o recorte mostrado no app. */
   imageFull?: string
   imageCrop?: Crop
   pins: Pin[]

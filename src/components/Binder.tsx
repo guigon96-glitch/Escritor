@@ -184,7 +184,7 @@ export default function Binder() {
         {n.kind !== 'root' && kids.length > 0
           ? <button className="tw" onClick={e => { e.stopPropagation(); db.nodes.update(n.id, { expanded: !n.expanded }) }}>{n.expanded ? '▾' : '▸'}</button>
           : <span className="tw" />}
-        {n.kind === 'character' && n.image ? <img className="bn-thumb" src={n.image} alt="" /> : <span className="bn-ic">{nodeIcon(n, role)}</span>}
+        {(n.kind === 'character' || n.kind === 'world') && n.image ? <img className="bn-thumb" src={n.image} alt="" /> : <span className="bn-ic">{nodeIcon(n, role)}</span>}
         {renaming === n.id
           ? <input className="bn-rename" autoFocus defaultValue={n.title} onClick={e => e.stopPropagation()}
             onBlur={e => { db.nodes.update(n.id, { title: e.target.value.trim() || n.title, updatedAt: now() }); setRenaming(null) }}

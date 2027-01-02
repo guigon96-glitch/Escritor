@@ -46,7 +46,7 @@ export default function EntitySheet({ node, template, header, extraTabs }: {
     if (!f) return
     try {
       const src = await imageToDataUrl(f, key === 'sheetImage' ? 2400 : 1400)
-      if (isChar && key === 'image') setCropping({ src }) // só grava depois de enquadrar
+      if (key === 'image') setCropping({ src }) // só grava depois de enquadrar
       else await updateNode(node.id, { [key]: src })
     } catch { toast('Imagem inválida', 'err') }
   }
@@ -55,19 +55,18 @@ export default function EntitySheet({ node, template, header, extraTabs }: {
   const extraIdx = tab - template.sections.length
   return <div className="sheet">
     <div className="sheet-head">
-      <div className={'portrait' + (isChar ? ' round' : '')} onClick={() => isChar && node.image ? setCropping({ src: node.imageFull || node.image, crop: node.imageCrop }) : upload('image')} title={isChar && node.image ? 'Ajustar ou trocar a foto' : 'Trocar imagem'}>
-        {node.image ? <img src={node.image} alt="" /> : <span>{template.icon}<small>{isChar ? 'Foto da ficha' : 'Adicionar imagem'}</small></span>}
+      <div className={'portrait' + (isChar ? ' round' : '')} onClick={() => node.image ? setCropping({ src: node.imageFull || node.image, crop: node.imageCrop }) : upload('image')} title={node.image ? 'Ajustar ou trocar a foto' : 'Adicionar foto'}>
+        {node.image ? <img src={node.image} alt="" /> : <span>{template.icon}<small>Foto da ficha</small></span>}
       </div>
-      {isChar && <button className="portrait angles" onClick={() => node.sheetImage ? setViewSheet(true) : upload('sheetImage')} title={node.sheetImage ? 'Ver em tamanho grande' : 'Adicionar imagem do personagem em vários ângulos'}>
-        {node.sheetImage ? <img src={node.sheetImage} alt="Personagem em vários ângulos" /> : <span>🧍<small>Vários ângulos</small></span>}
-      </button>}
+      <button className="portrait angles" onClick={() => node.sheetImage ? setViewSheet(true) : upload('sheetImage')} title={node.sheetImage ? 'Ver em tamanho grande' : 'Adicionar imagem em vários ângulos'}>
+        {node.sheetImage ? <img src={node.sheetImage} alt={`${node.title} em vários ângulos`} /> : <span>{isChar ? '🧍' : '🖼'}<small>Vários ângulos</small></span>}
+      </button>
       <div className="sheet-title">
         <input className="big-title" value={node.title} onChange={e => updateNode(node.id, { title: e.target.value })} placeholder="Nome" />
         {header}
-        {node.image && !isChar && <button className="linkish small" onClick={() => updateNode(node.id, { image: '' })}>remover imagem</button>}
       </div>
     </div>
-    {cropping && <CropModal key={cropping.src} {...cropping} onClose={() => setCropping(null)} onReplace={() => upload('image')}
+    {cropping && <CropModal key={cropping.src} round={isChar} {...cropping} onClose={() => setCropping(null)} onReplace={() => upload('image')}
       onRemove={node.image ? () => { updateNode(node.id, { image: '', imageFull: '', imageCrop: undefined }); setCropping(null) } : undefined}
       onSave={(image, crop) => { updateNode(node.id, { image, imageFull: cropping.src, imageCrop: crop }); setCropping(null) }} />}
     {viewSheet && node.sheetImage && <Modal wide title={`${node.title}: vários ângulos`} onClose={() => setViewSheet(false)} footer={<>

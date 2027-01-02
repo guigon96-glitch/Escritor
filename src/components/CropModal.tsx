@@ -4,13 +4,13 @@ import { Modal, toast } from './ui'
 
 const VIEW = 300, OUT = 700, MAX_ZOOM = 5
 
-/** Enquadra a foto redonda: arrastar move, o controle aproxima. Devolve o recorte pronto e a posição, para reabrir de onde parou. */
-export default function CropModal({ src, crop, onSave, onReplace, onRemove, onClose }: {
-  src: string; crop?: Crop; onSave: (image: string, crop: Crop) => void; onReplace: () => void; onRemove?: () => void; onClose: () => void
+/** Enquadra a foto da ficha (redonda no personagem, quadrada no mundo): arrastar move, o controle aproxima. Devolve o recorte pronto e a posição, para reabrir de onde parou. */
+export default function CropModal({ src, round, crop, onSave, onReplace, onRemove, onClose }: {
+  src: string; round: boolean; crop?: Crop; onSave: (image: string, crop: Crop) => void; onReplace: () => void; onRemove?: () => void; onClose: () => void
 }) {
   const img = useRef<HTMLImageElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
-  const [c, setC] = useState<Crop>(crop || { x: .5, y: .5, zoom: 1 }) // x, y: ponto da imagem (0 a 1) no centro do círculo
+  const [c, setC] = useState<Crop>(crop || { x: .5, y: .5, zoom: 1 }) // x, y: ponto da imagem (0 a 1) no centro do recorte
   const last = useRef<{ x: number; y: number } | null>(null)
 
   const side = (zoom: number) => size ? Math.min(size.w, size.h) / zoom : 1 // lado do recorte, em pixels da imagem
@@ -39,7 +39,7 @@ export default function CropModal({ src, crop, onSave, onReplace, onRemove, onCl
     <button onClick={onReplace}>Trocar imagem</button>
     <button className="primary" disabled={!size} onClick={save}>Salvar</button>
   </>}>
-    <div className="crop" style={{ width: VIEW, height: VIEW }} tabIndex={0} role="group" aria-label="Área da foto: arraste ou use as setas para mover"
+    <div className={'crop' + (round ? ' round' : '')} style={{ width: VIEW, height: VIEW }} tabIndex={0} role="group" aria-label="Área da foto: arraste ou use as setas para mover"
       onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); last.current = { x: e.clientX, y: e.clientY } }}
       onPointerMove={drag} onPointerUp={() => { last.current = null }} onPointerCancel={() => { last.current = null }}
       onWheel={e => zoomTo(z => z * (e.deltaY < 0 ? 1.1 : 1 / 1.1))}
