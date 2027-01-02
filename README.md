@@ -86,7 +86,11 @@ Para mudar o texto, peça o que quer: *“no capítulo 3, deixe o diálogo do Ka
 versão anterior das cenas mudadas em **painel da direita → Versões**, onde dá para comparar e restaurar. Ficam os 10 backups mais recentes de cada
 capítulo; os snapshots que você tira à mão não entram nessa conta.
 
-Ferramentas: `listar_capitulos`, `pedir_analise`, `gravar_analise`, `ler_capitulo` e `alterar_texto`. Só a última altera o texto do livro. Análise com justificativas suas só é
+**Fotos de lugares e objetos:** o Tinteiro não gera imagens; quem gera é o programa conectado. Num que gere, como o Antigravity (Gemini), peça:
+*“crie as fotos dos lugares e objetos sem foto e grave no Tinteiro”*. Imagens feitas em outro lugar também servem: salve numa pasta com o nome de cada ficha e peça
+*“coloque as imagens da pasta X nos lugares e objetos do Tinteiro”*. Foto que já existe só é trocada se você pedir. Personagens ficam de fora.
+
+Ferramentas: `listar_capitulos`, `pedir_analise`, `gravar_analise`, `ler_capitulo`, `alterar_texto`, `listar_lugares_e_objetos` e `gravar_foto`. Só `alterar_texto` muda o texto do livro. Análise com justificativas suas só é
 substituída com a sua confirmação. O texto do capítulo é enviado ao serviço de IA que você usar. O claude.ai no navegador e as sessões
 na nuvem não alcançam o app, porque ele roda no seu computador. Depois de uma atualização do Tinteiro, reconecte o servidor (`/mcp` no Claude Code).
 
