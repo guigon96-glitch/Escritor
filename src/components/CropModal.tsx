@@ -48,6 +48,6 @@ export default function CropModal({ src, crop, onSave, onReplace, onRemove, onCl
         style={size ? { width: size.w * k, height: size.h * k, left: VIEW / 2 - c.x * size.w * k, top: VIEW / 2 - c.y * size.h * k } : { visibility: 'hidden' }} />
     </div>
     <label className="crop-zoom">Aproximar<input type="range" min={1} max={MAX_ZOOM} step={.01} value={c.zoom} onChange={e => zoomTo(() => +e.target.value)} /></label>
-    <p className="muted crop-hint">Arraste a foto para escolher o enquadramento.</p>
+    <p className="muted crop-hint">Arraste para cima, para baixo ou para os lados. Aproxime para ter mais espaço.</p>
   </Modal>
 }
